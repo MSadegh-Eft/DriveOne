@@ -34,7 +34,7 @@ The export manifest records input paths and hashes. The seven-camera PE cache co
 
 ## Prompt split result
 
-The prompt split builder normalizes case and whitespace and assigns each normalized prompt to one standard split. There is zero exact normalized-prompt overlap between the resulting train, validation, and test prompt owners. However, the validation owner split has only 64 rankable groups, below the preregistered minimum of 100. It is therefore recorded as `PROMPT_HOLDOUT_INSUFFICIENT`. The nine-log run cannot support a language-generalization claim.
+The prompt split builder normalizes case and whitespace and solves a small binary feasibility problem for prompt ownership while preserving the log split. There is zero exact normalized-prompt overlap between train, validation, and test. The valid v2 split has 158 train, 186 validation, and 121 test rankable groups, with at least 10 prompt strings per split. This supports exact-string prompt holdout; it does not prove semantic template holdout.
 
 ## Models and controls
 
@@ -55,19 +55,19 @@ Test-set operational mAP and Recall@1 retain unknown candidates in the ranking p
 
 | Method | Seed 0 mAP | Seed 1 mAP | Seed 0 Recall@1 | Seed 1 Recall@1 |
 |---|---:|---:|---:|---:|
-| All-camera pooled PE | 0.1333 | 0.1295 | 0.0270 | 0.0405 |
-| All-camera task ID | 0.1098 | 0.1081 | 0.0270 | 0.0135 |
-| Front-camera pooled PE | 0.0629 | 0.0484 | 0.0135 | 0.0000 |
-| Candidate-only learned | 0.0922 | 0.0830 | 0.0495 | 0.0360 |
-| Metadata-only learned | 0.0720 | 0.0614 | 0.0270 | 0.0180 |
+| All-camera pooled PE | 0.1238 | 0.1353 | 0.0315 | 0.0360 |
+| All-camera task ID | 0.1199 | 0.0802 | 0.0270 | 0.0090 |
+| Front-camera pooled PE | 0.0716 | 0.0741 | 0.0135 | 0.0225 |
+| Candidate-only learned | 0.0948 | 0.0861 | 0.0541 | 0.0405 |
+| Metadata-only learned | 0.0724 | 0.0752 | 0.0270 | 0.0270 |
 | Tracker-score control | 0.1625 | 0.1625 | 0.0315 | 0.0315 |
 | Maximum projected-area control | 0.1002 | 0.1002 | 0.0811 | 0.0811 |
 
-All-camera pooled PE improves over the old front-camera pooled model by about 0.07 mAP. That supports the narrow camera-coverage explanation. The improvement is still below tracker-score ranking, so the scorer has not shown that it can beat a simple tracker metadata shortcut.
+All-camera pooled PE improves over the corrected front-camera pooled model by about 0.05–0.06 mAP. That supports the narrow camera-coverage explanation. The improvement is still below tracker-score ranking, so the scorer has not shown that it can beat a simple tracker metadata shortcut. The front and all-camera models now share the same attention architecture and parameter count; only the allowed camera mask differs.
 
-Across all splits, 266 groups meet the score-and-size hard-negative definition; 72 of those are rankable test groups. On those 72 test groups, all-camera pooled mAP is 0.1479 for seed 0 and 0.1331 for seed 1. Tracker-score mAP is 0.1541 for both seeds. The learned model therefore remains below the tracker control on this diagnostic subset.
+Across all splits, 266 groups meet the score-and-size hard-negative definition; 72 of those are rankable test groups. The v2 report recomputes this subset and keeps it separate from the full-pool result. Tracker-score ranking remains above the pooled model on the hard-negative diagnostic.
 
-The paired seed-average bootstrap comparison gives all-camera pooled minus tracker-score mAP of approximately -0.031 with a 95% interval of [-0.064, 0.001]. The comparison against all-camera task ID is positive (about +0.022 mAP), but that does not remove the stronger tracker shortcut.
+The paired seed-average bootstrap comparison gives all-camera pooled minus tracker-score mAP of approximately -0.033 with a 95% interval of [-0.068, 0.002]. The comparison against all-camera task ID is positive (about +0.030 mAP), but that does not remove the stronger tracker shortcut. On the valid exact-prompt holdout, all-camera pooled PE reaches 0.1047/0.0860 mAP for seeds 0/1, while tracker-score reaches about 0.175 mAP.
 
 ## Decision
 
@@ -77,7 +77,7 @@ The camera correction is useful: it raises the pooled model above the earlier fr
 
 1. tracker-score ranking remains stronger than the learned all-camera scorer;
 2. maximum projected area and candidate-only ranking remain substantial controls;
-3. the true prompt-held-out split is too small for the required language claim;
+3. the exact-prompt holdout does not test semantic paraphrase generalization;
 4. the run does not establish robustness under more independent logs.
 
 Keep the result as a camera-coverage diagnosis. Do not start PE-Spatial, temporal frames, Qwen, trajectories, or distillation from this nine-log result. The next credible action is to obtain more complete independent logs and rebuild the same all-camera protocol, or to redesign the candidate interface so tracker confidence and geometry cannot explain the target.
@@ -94,3 +94,20 @@ TMPDIR=/data/sadegh/tmp conda run --no-capture-output -n refav \
 ```
 
 The external JSON report is `refav_multiview_gate_report.json` in the asset directory. Data, features, checkpoints, and result JSON files are deliberately kept outside the repository.
+
+## v2 correction
+
+The first implementation used a simple prompt-owner rule and normalized every
+camera box with the front-center image dimensions. Both points are corrected in
+v2. The prompt builder now solves a count-constrained exact-string holdout,
+and the model uses each camera's actual image dimensions (`1550×2048` for the
+front-center image and `2048×1550` for the other ring images). Front and
+all-camera models share the same parameter count and attention block; the
+front model masks the six non-front views.
+
+The corrected standard-split test mAP is 0.1238/0.1353 for all-camera pooled
+PE at seeds 0/1, 0.1199/0.0802 for all-camera task ID, and 0.1625 for the
+tracker-score control. The valid exact-prompt holdout has 158/186/121
+rankable groups in train/validation/test; all-camera pooled PE test mAP is
+0.1047/0.0860 for seeds 0/1, while tracker-score is about 0.175. These are the
+values used by the v2 external report and the current decision.

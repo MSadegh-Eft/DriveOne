@@ -66,6 +66,8 @@ def main() -> int:
     parser.add_argument("--groups", nargs="+", type=Path, required=True)
     parser.add_argument("--seed0", type=Path, required=True)
     parser.add_argument("--seed1", type=Path, required=True)
+    parser.add_argument("--prompt-seed0", type=Path)
+    parser.add_argument("--prompt-seed1", type=Path)
     parser.add_argument("--prompt-manifest", type=Path, required=True)
     parser.add_argument("--export-manifest", type=Path, required=True)
     parser.add_argument("--features-report", type=Path, required=True)
@@ -122,6 +124,16 @@ def main() -> int:
         "The true prompt-held-out split has fewer than 100 rankable validation groups, so no language-generalization claim is allowed.",
         "Patch tokens, Qwen, temporal inputs, trajectories, and distillation remain deferred.",
     ]
+    if args.prompt_seed0 and args.prompt_seed1:
+        prompt_outputs = [json.loads(args.prompt_seed0.read_text()), json.loads(args.prompt_seed1.read_text())]
+        result["prompt_holdout_results"] = {
+            f"seed{index}": {
+                "groups": payload["protocol"]["groups"],
+                "models": {name: model["metrics"]["test"] for name, model in payload["models"].items()},
+                "controls": {name: value["test"]["metrics"] for name, value in payload["controls"].items()},
+            }
+            for index, payload in enumerate(prompt_outputs)
+        }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(json.dumps({"decision": result["decision"], "hard_negative_groups": result["hard_negative_groups"], "prompt_holdout": result["protocol"]["prompt_holdout"]}, indent=2))

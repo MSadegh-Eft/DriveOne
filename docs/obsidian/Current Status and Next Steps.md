@@ -253,15 +253,17 @@ candidate pool stayed unchanged and every selected timestamp had all seven
 camera frames. The PE cache has 2,016 image features and 72 text features.
 Unknown candidates remain explicit in the ranking pool.
 
-The camera fix helps: all-camera pooled PE reaches 0.1333/0.1295 test mAP for
-seeds 0/1, compared with 0.0629/0.0484 for the old front-camera pooled model.
+The camera fix helps: corrected all-camera pooled PE reaches 0.1238/0.1353
+test mAP for seeds 0/1, compared with 0.0716/0.0741 for the corrected
+front-camera pooled model.
 However, tracker-score ranking remains stronger at 0.1625 mAP, and the
 maximum projected-area control reaches 0.1002 mAP with 0.0811 Recall@1. The
 all-camera pooled model is not yet a useful replacement for these controls.
 
-The prompt-disjoint split has no normalized prompt overlap, but only 64
-rankable validation groups, below the required 100. It cannot support a
-language-generalization claim. The report marks the gate
+The corrected prompt-disjoint split has no normalized prompt overlap and has
+158, 186, and 121 rankable groups in train, validation, and test. It supports
+an exact-string holdout, but it does not test semantic paraphrase
+generalization. The report marks the gate
 `CAMERA_FIX_HELPS_BUT_GATE_FAILED`.
 
 Do not add patch tokens, Qwen, temporal frames, trajectories, or distillation.

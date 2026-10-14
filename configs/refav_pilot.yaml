@@ -233,28 +233,28 @@ multiview_baseline_gate:
   feature_dtype: float32
   feature_cache: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/pe_core_multiview_features.pt"
   feature_cache_sha256: "7760f179fcee893a9e0751d64896ec9017af61175e604827fdbedf9368606330"
-  model_result_seed0: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/baseline_results_seed0.json"
-  model_result_seed1: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/baseline_results_seed1.json"
-  report: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/refav_multiview_gate_report.json"
-  report_sha256: "2c3a0f8d87cde9baee2b608f94f33e0d43e723fc08401ef0d50adf4774aa933f"
+  model_result_seed0: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v2/standard_seed0.json"
+  model_result_seed1: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v2/standard_seed1.json"
+  report: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v2/refav_multiview_gate_report.json"
+  report_sha256: "7d418b9c9a01b8323c176d84ff35aabe579be56d2a58a96b32af6286d0f87f6b"
   export_manifest_sha256: "0e6e83e534592cb7bbd65e4d4012daec9f0840bed4183217f0095536c036ffdd"
-  prompt_holdout_manifest: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/prompt_holdout_manifest.json"
-  prompt_holdout_manifest_sha256: "2862406257498167985808ba2e69ce84be1dfd7120cd92f8449fedd385d4d883"
-  prompt_holdout_status: PROMPT_HOLDOUT_INSUFFICIENT
+  prompt_holdout_manifest: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v2/prompt_holdout_manifest.json"
+  prompt_holdout_manifest_sha256: "7b102c7587e0d0ad3127f77c5ede342aef7492d8c37b4a6b79821c31deaff57a"
+  prompt_holdout_status: PROMPT_HOLDOUT_READY
   unknown_policy: "retain null labels in ranking; omit only from BCE and labeled-only calibration"
   seeds: [0, 1]
   epochs: 12
   hard_negative_groups_all_splits: 266
   hard_negative_rankable_test_groups: 72
   test_results_seed0:
-    all_camera_pooled_mAP: 0.1333
-    all_camera_task_id_mAP: 0.1098
+    all_camera_pooled_mAP: 0.1238
+    all_camera_task_id_mAP: 0.1199
     tracker_score_mAP: 0.1625
     max_projected_area_mAP: 0.1002
   test_results_seed1:
-    all_camera_pooled_mAP: 0.1295
-    all_camera_task_id_mAP: 0.1081
+    all_camera_pooled_mAP: 0.1353
+    all_camera_task_id_mAP: 0.0802
     tracker_score_mAP: 0.1625
     max_projected_area_mAP: 0.1002
   proceed_to_patch_tokens: false
-  reason: "All-camera input improves the front-camera pooled baseline, but tracker-score ranking remains stronger; prompt-held-out validation has only 64 rankable groups and the required independent-log language claim is not supported."
+  reason: "All-camera input improves the corrected front-camera pooled baseline, but tracker-score ranking remains stronger; exact prompt holdout is valid but does not test semantic paraphrase generalization or independent-city robustness."

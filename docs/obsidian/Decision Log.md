@@ -98,11 +98,13 @@ distillation deferred.
 
 **Evidence:** The seven-camera export preserved the Le3DE2E causal candidate
 pool hash and had all seven camera frames at every selected timestamp. Frozen
-all-camera pooled PE scored 0.1333 and 0.1295 test mAP for seeds 0 and 1,
-above the old front-camera pooled results of 0.0629 and 0.0484. Tracker-score
-ranking still scored 0.1625 mAP, and maximum projected-area ranking scored
-0.1002 mAP with 0.0811 Recall@1. The prompt-held-out validation owner split
-has only 64 rankable groups, so it is insufficient for a language claim.
+all-camera pooled PE scored 0.1238 and 0.1353 test mAP for seeds 0 and 1,
+above the corrected front-camera pooled results of 0.0716 and 0.0741.
+Tracker-score ranking still scored 0.1625 mAP, and maximum projected-area
+ranking scored 0.1002 mAP with 0.0811 Recall@1. The corrected exact-prompt
+holdout has 158/186/121 rankable train/validation/test groups and zero
+normalized prompt overlap, but it does not test semantic paraphrase
+generalization.
 
 **Next reversal condition:** Repeat the same controls on more independent
 complete logs and require the all-camera scorer to beat tracker and metadata

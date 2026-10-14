@@ -7,6 +7,9 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import platform
+import subprocess
 import random
 import sys
 import time
@@ -26,6 +29,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 from driveone.data.refav_multiview_export import RING_CAMERAS  # noqa: E402
+from build_refav_prompt_split import normalize_prompt
 from train_refav_baselines import average_precision, ranking_metrics  # noqa: E402
 
 
@@ -63,12 +67,12 @@ def group_key(group: dict[str, Any]) -> tuple[str, str, int]:
     return (str(group["log_id"]), str(group["prompt"]), int(group["timestamp_ns"]))
 
 
-def box_features(box: list[float] | None) -> list[float]:
+def box_features(box: list[float] | None, width=IMAGE_WIDTH, height=IMAGE_HEIGHT) -> list[float]:
     if box is None:
         return [0.0] * 6
     x1, y1, x2, y2 = [float(value) for value in box]
     area = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-    return [x1 / IMAGE_WIDTH, y1 / IMAGE_HEIGHT, x2 / IMAGE_WIDTH, y2 / IMAGE_HEIGHT, 1.0, area / (IMAGE_WIDTH * IMAGE_HEIGHT)]
+    return [x1 / width, y1 / height, x2 / width, y2 / height, 1.0, area / (width * height)]
 
 
 def candidate_base(candidate: dict[str, Any]) -> list[float]:
@@ -82,37 +86,31 @@ def metadata_features(candidate: dict[str, Any]) -> list[float]:
 
 
 class CameraScorer(nn.Module):
+    """Identical front/all architecture; only the allowed camera mask changes."""
     def __init__(self, mode: str, category_count: int, prompt_count: int):
         super().__init__()
         self.mode = mode
         self.category = nn.Embedding(category_count, 16)
-        self.base = nn.Sequential(nn.Linear(8, 64), nn.LayerNorm(64), nn.GELU())
-        self.metadata = nn.Sequential(nn.Linear(3, 32), nn.LayerNorm(32), nn.GELU())
-        self.candidate = nn.Sequential(nn.Linear(8 + 7 * 6, 64), nn.LayerNorm(64), nn.GELU())
-        context_dim = 0
-        if mode in {"front_task_id", "all_task_id"}:
-            self.prompt = nn.Embedding(prompt_count, 64)
-            context_dim = 64
-        elif mode in {"front_pooled", "all_pooled"}:
-            self.text = nn.Linear(1024, 64)
-            context_dim = 64
-        if mode.startswith("front_"):
-            self.image = nn.Linear(1024, 64)
-            self.front_view = nn.Linear(6, 16)
-            self.head = nn.Sequential(nn.Linear(64 + 16 + 16 + context_dim, 64), nn.GELU(), nn.Linear(64, 1))
-        elif mode.startswith("all_"):
+        if mode == "metadata_only":
+            self.metadata = nn.Sequential(nn.Linear(3, 64), nn.LayerNorm(64), nn.GELU())
+            self.head = nn.Sequential(nn.Linear(80, 64), nn.GELU(), nn.Linear(64, 1))
+        elif mode == "candidate_only":
+            self.candidate = nn.Sequential(nn.Linear(8 + 7 * 6, 64), nn.LayerNorm(64), nn.GELU())
+            self.head = nn.Sequential(nn.Linear(80, 64), nn.GELU(), nn.Linear(64, 1))
+        elif mode.startswith(("front_", "all_")):
+            self.base = nn.Sequential(nn.Linear(8, 64), nn.LayerNorm(64), nn.GELU())
+            if "task_id" in mode:
+                self.prompt = nn.Embedding(prompt_count, 64)
+            else:
+                self.text = nn.Linear(1024, 64)
             self.image_view = nn.Linear(1024, 64)
             self.geometry_view = nn.Linear(6, 32)
             self.camera = nn.Embedding(7, 8)
-            self.query = nn.Linear(64 + 16 + context_dim, 64)
+            self.query = nn.Linear(64 + 16 + 64, 64)
             self.key = nn.Linear(64 + 32 + 8, 64)
             self.value = nn.Linear(64 + 32 + 8, 64)
             self.no_view = nn.Parameter(torch.zeros(64))
-            self.head = nn.Sequential(nn.Linear(64 + 16 + context_dim + 64, 64), nn.GELU(), nn.Linear(64, 1))
-        elif mode == "candidate_only":
-            self.head = nn.Sequential(nn.Linear(64 + 16, 64), nn.GELU(), nn.Linear(64, 1))
-        elif mode == "metadata_only":
-            self.head = nn.Sequential(nn.Linear(32 + 16, 64), nn.GELU(), nn.Linear(64, 1))
+            self.head = nn.Sequential(nn.Linear(64 + 16 + 64 + 64, 64), nn.GELU(), nn.Linear(64, 1))
         else:
             raise ValueError(mode)
 
@@ -124,26 +122,25 @@ class CameraScorer(nn.Module):
         if self.mode == "metadata_only":
             return self.head(torch.cat([self.metadata(metadata), category_value], dim=1)).squeeze(-1)
         context = self.prompt(prompt_id) if "task_id" in self.mode else self.text(text).expand(base.shape[0], -1)
-        if self.mode.startswith("front_"):
-            values = self.base(base)
-            image_value = self.image(images[0]).expand(base.shape[0], -1)
-            view_value = self.front_view(view_geometry[:, 0])
-            return self.head(torch.cat([values, category_value, view_value, image_value + context], dim=1)).squeeze(-1)
         candidate_value = self.base(base)
         query = self.query(torch.cat([candidate_value, category_value, context], dim=1)).unsqueeze(1)
         image_value = self.image_view(images).unsqueeze(0).expand(base.shape[0], -1, -1)
         geometry_value = self.geometry_view(view_geometry)
         camera_ids = torch.arange(7, device=base.device).view(1, 7).expand(base.shape[0], -1)
-        values = torch.cat([image_value, geometry_value, self.camera(camera_ids)], dim=-1)
-        keys = self.key(values)
-        values = self.value(values)
-        visible = view_geometry[:, :, 4].bool()
-        logits = (query * keys).sum(dim=-1) / math.sqrt(64)
-        logits = logits.masked_fill(~visible, -torch.inf)
+        inputs = torch.cat([image_value, geometry_value, self.camera(camera_ids)], dim=-1)
+        keys = self.key(inputs)
+        values = self.value(inputs)
+        projected = view_geometry[:, :, 4].bool().clone()
+        if self.mode.startswith("front_"):
+            projected[:, 1:] = False
+        none_projected = ~projected.any(dim=1)
+        # Avoid softmax([-inf,...,-inf]) and NaN gradients for out-of-view rows.
+        safe_mask = projected.clone()
+        safe_mask[none_projected, 0] = True
+        logits = ((query * keys).sum(dim=-1) / math.sqrt(64)).masked_fill(~safe_mask, -torch.inf)
         weights = torch.softmax(logits, dim=1)
         pooled = (weights.unsqueeze(-1) * values).sum(dim=1)
-        none_visible = ~visible.any(dim=1)
-        pooled[none_visible] = self.no_view
+        pooled = torch.where(none_projected[:, None], self.no_view[None, :], pooled)
         return self.head(torch.cat([candidate_value, category_value, context, pooled], dim=1)).squeeze(-1)
 
 
@@ -154,7 +151,7 @@ def tensors_for_group(group, category_ids, prompt_ids, image_lookup, text_lookup
     base = torch.tensor([candidate_base(candidate) for candidate in candidates], dtype=torch.float32)
     metadata = torch.tensor([metadata_features(candidate) for candidate in candidates], dtype=torch.float32)
     category = torch.tensor([category_ids.get(str(candidate["raw_tracker_label"]), 0) for candidate in candidates], dtype=torch.long)
-    geometry = torch.tensor([[value for box in candidate["projected_boxes"] for value in box_features(box)] for candidate in candidates], dtype=torch.float32).view(len(candidates), 7, 6)
+    geometry = torch.tensor([[value for camera_index, box in enumerate(candidate["projected_boxes"]) for value in box_features(box, *(group["camera_image_sizes"][camera_index]))] for candidate in candidates], dtype=torch.float32).view(len(candidates), 7, 6)
     prompt_id = torch.tensor([prompt_ids.get(group["prompt"], 0)] * len(candidates), dtype=torch.long)
     return base, metadata, category, geometry, images, text, prompt_id
 
@@ -187,6 +184,8 @@ def train_model(model, groups, tensor_cache, epochs, seed):
             tensors = move_tensors(tensors, next(model.parameters()).device)
             scores = model(*tensors)
             target = torch.tensor([1.0 if candidates[i]["label"] == 0 else 0.0 for i in labeled], device=scores.device)
+            if not torch.isfinite(scores).all():
+                raise ValueError("Non-finite training scores")
             loss = F.binary_cross_entropy_with_logits(scores, target)
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -279,7 +278,9 @@ def bootstrap_difference(records_a, records_b, metric: str, seed: int, samples: 
 def select_split(groups, split_name, prompt_manifest=None):
     if prompt_manifest is None:
         return [group for group in groups if group["standard_split"] == split_name]
-    return [group for group in prompt_manifest if group.get("prompt_holdout_split") == split_name and group.get("standard_split") == split_name]
+    if not prompt_manifest.get("valid"):
+        raise ValueError("Prompt manifest does not pass the required split counts")
+    return [g for g in groups if g["standard_split"] == split_name and prompt_manifest["prompt_owners"].get(normalize_prompt(g["prompt"])) == split_name]
 
 
 def main() -> int:
@@ -297,8 +298,42 @@ def main() -> int:
     torch.use_deterministic_algorithms(True)
     seed_everything(args.seed)
     device = torch.device(args.device)
+    load_start = time.perf_counter()
     all_groups = read_groups(args.groups)
-    prompt_manifest = read_groups([args.prompt_manifest]) if args.prompt_manifest else None
+    input_loading_seconds = time.perf_counter() - load_start
+    from PIL import Image
+    image_sizes = {}
+    for group in all_groups:
+        if tuple(group["camera_names"]) != RING_CAMERAS:
+            raise ValueError("Camera order mismatch")
+        for frame in group["camera_frames"]:
+            path = frame["image_path"]
+            if abs(int(frame["timestamp_delta_ns"])) > 100_000_000:
+                raise ValueError("Image outside 100 ms policy")
+            if path not in image_sizes:
+                with Image.open(path) as image:
+                    image_sizes[path] = list(image.size)
+        group["camera_image_sizes"] = [image_sizes[f["image_path"]] for f in group["camera_frames"]]
+    log_owner = {}
+    seen_groups = set()
+    for group in all_groups:
+        key = group_key(group)
+        if key in seen_groups:
+            raise ValueError("Duplicate ranking group")
+        seen_groups.add(key)
+        log = group["log_id"]
+        if log in log_owner and log_owner[log] != group["standard_split"]:
+            raise ValueError("Log split overlap")
+        log_owner[log] = group["standard_split"]
+        if len(group["candidates"]) != group["candidate_count"]:
+            raise ValueError("Candidate count mismatch")
+        if len({c["track_id"] for c in group["candidates"]}) != len(group["candidates"]):
+            raise ValueError("Duplicate candidate ID")
+        if any(c.get("label") not in (None, 0, 1, 2) for c in group["candidates"]):
+            raise ValueError("Invalid labels")
+        if any(len(c["projected_boxes"]) != 7 for c in group["candidates"]):
+            raise ValueError("Candidate camera geometry length mismatch")
+    prompt_manifest = json.loads(args.prompt_manifest.read_text()) if args.prompt_manifest else None
     rows_by_split = {split: select_split(all_groups, split, prompt_manifest) for split in ("train", "validation", "test")}
     if any(not rows for rows in rows_by_split.values()):
         raise SystemExit("One split is empty")
@@ -315,7 +350,7 @@ def main() -> int:
     tensor_cache = {}
     for split, groups in rows_by_split.items():
         tensor_cache[split] = [tensors_for_group(group, category_ids, prompt_ids, image_lookup, text_lookup) for group in groups]
-    result = {"protocol": {"version": "refav-multiview-baseline-v1", "seed": args.seed, "device": str(device), "epochs": args.epochs, "camera_names": list(RING_CAMERAS), "unknown_policy": "retained in ranking; omitted from BCE", "groups": {split: len(groups) for split, groups in rows_by_split.items()}, "features_sha256": sha256_file(args.features)}, "models": {}}
+    result = {"protocol": {"version": "refav-multiview-baseline-v2", "seed": args.seed, "device": str(device), "epochs": args.epochs, "camera_names": list(RING_CAMERAS), "unknown_policy": "retained in ranking; omitted from BCE", "groups": {split: len(groups) for split, groups in rows_by_split.items()}, "features_sha256": sha256_file(args.features), "inputs": [{"path":str(p.resolve()),"sha256":sha256_file(p)} for p in args.groups], "prompt_manifest_sha256":sha256_file(args.prompt_manifest) if args.prompt_manifest else None, "split_type": "exact_prompt_held_out" if args.prompt_manifest else "standard_log_disjoint", "input_loading_seconds": input_loading_seconds, "torch_version": str(torch.__version__), "python": platform.python_version(), "hardware": torch.cuda.get_device_name(device) if device.type == "cuda" else platform.processor(), "precision":"float32", "learning_rate":3e-4,"weight_decay":1e-4,"optimizer":"AdamW", "git_revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(), "camera_image_sizes":{name:sorted({tuple(g["camera_image_sizes"][i]) for g in all_groups}) for i,name in enumerate(RING_CAMERAS)}, "candidate_order_hash":hashlib.sha256(json.dumps([[list(group_key(g)),[c["track_id"] for c in g["candidates"]],[c.get("label") for c in g["candidates"]],g["pool_hash"]] for g in all_groups],sort_keys=True).encode()).hexdigest()}, "models": {}}
     category_frequency = {}
     category_totals = Counter()
     category_positives = Counter()
@@ -342,14 +377,18 @@ def main() -> int:
         model = CameraScorer(mode, len(category_ids) + 1, len(prompt_ids)).to(device)
         start = time.perf_counter()
         train_model(model, rows_by_split["train"], tensor_cache["train"], args.epochs, args.seed)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
         train_seconds = time.perf_counter() - start
+        checkpoint = args.output.with_suffix("").parent / (args.output.stem + "_" + mode + ".pt")
+        torch.save({"state_dict": model.state_dict(), "mode":mode,"category_ids":category_ids,"prompt_ids":prompt_ids,"protocol":result["protocol"]},checkpoint)
         eval_start = time.perf_counter()
         metrics = {}
         per_log = {}
         per_group = {}
         for split, groups in rows_by_split.items():
             metrics[split], per_log[split], per_group[split] = evaluate(model, groups, tensor_cache[split])
-        result["models"][mode] = {"parameter_count": sum(parameter.numel() for parameter in model.parameters()), "train_seconds": train_seconds, "score_seconds": time.perf_counter() - eval_start, "metrics": metrics, "per_log": per_log, "per_group": per_group}
+        result["models"][mode] = {"checkpoint": str(checkpoint), "checkpoint_sha256": sha256_file(checkpoint), "parameter_count": sum(parameter.numel() for parameter in model.parameters()), "train_seconds": train_seconds, "score_seconds": time.perf_counter() - eval_start, "metrics": metrics, "per_log": per_log, "per_group": per_group}
     comparisons = {}
     reference = result["models"]["all_pooled"]["per_group"]["test"]
     comparison_records = {
@@ -367,8 +406,8 @@ def main() -> int:
         }
     result["paired_differences_all_pooled_minus_baseline"] = comparisons
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2, sort_keys=True))
+    args.output.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps({"output":str(args.output),"test":{name:{k:value["metrics"]["test"][k] for k in ("mAP","Recall@1")} for name,value in result["models"].items()}},indent=2))
     return 0
 
 

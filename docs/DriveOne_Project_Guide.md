@@ -1712,3 +1712,34 @@ tokens, PE-Spatial, temporal frames, Qwen, trajectories, and distillation
 deferred. The next research choice is to collect more independent complete
 logs and repeat the same all-camera test, or redesign the candidate interface
 so tracker confidence and geometry cannot explain the relevance label.
+
+### 20.1 Corrected v2 run
+
+The first all-camera implementation used a simple prompt assignment rule and
+normalized all boxes with the front-center image dimensions. We corrected both
+issues before accepting the result. The prompt splitter now solves a
+count-constrained exact-string holdout while preserving log-disjointness. It
+produces 158, 186, and 121 rankable groups in train, validation, and test, with
+zero normalized prompt overlap. This is an exact-string test; it does not prove
+paraphrase or semantic-template generalization.
+
+The ring cameras do not all have the same raster dimensions. The corrected
+scorer uses each camera's actual dimensions: 1550×2048 for
+`ring_front_center` and 2048×1550 for the other six cameras. The front and
+all-camera scorers have the same architecture and parameter count; the front
+variant masks the six non-front views.
+
+The corrected standard log-disjoint test results are:
+
+| Method | Seed 0 mAP | Seed 1 mAP |
+|---|---:|---:|
+| All-camera pooled PE | 0.1238 | 0.1353 |
+| All-camera task ID | 0.1199 | 0.0802 |
+| Front-camera pooled PE | 0.0716 | 0.0741 |
+| Tracker-score control | 0.1625 | 0.1625 |
+
+The exact-prompt-held-out all-camera pooled PE result is 0.1047/0.0860 mAP
+for seeds 0/1, while tracker-score ranking is about 0.175 mAP. The camera fix
+therefore explains part of the old failure, but the learned scorer still does
+not beat the strongest simple candidate shortcut. The final decision remains
+`CAMERA_FIX_HELPS_BUT_GATE_FAILED`.

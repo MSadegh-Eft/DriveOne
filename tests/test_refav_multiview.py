@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 
 from driveone.data import refav_multiview_export as export
 from driveone.data.refav_candidate_sources import pool_hash
-from build_refav_prompt_split import normalize_prompt
+from build_refav_prompt_split import normalize_prompt, build_prompt_split
 from train_refav_baselines import ranking_metrics
 
 
@@ -80,11 +80,47 @@ class RefAVMultiviewTests(unittest.TestCase):
 
     def test_operational_metrics_keep_unknowns_and_labeled_only_is_separate(self):
         rows = [{"label": 0}, {"label": 1}, {"label": None}]
-        metrics = ranking_metrics({("log", "prompt", 1): rows}, {id(rows[0]): 0.9, id(rows[1]): 0.1, id(rows[2]): 0.8})
+        metrics = ranking_metrics({("log", "prompt", 1): rows}, {id(rows[0]): 0.9, id(rows[1]): 0.1, id(rows[2]): 1.0})
         self.assertEqual(metrics["unknown_count"], 1)
         self.assertEqual(metrics["positive_count"], 1)
-        self.assertAlmostEqual(metrics["mAP"], 1.0)
+        self.assertAlmostEqual(metrics["mAP"], 0.5)
         self.assertAlmostEqual(metrics["labeled_only_mAP"], 1.0)
+
+    def test_split_solver_balances_shared_prompts_without_moving_logs(self):
+        rows = []
+        for split in ("train", "validation", "test"):
+            for prompt in ("A", "B", "C"):
+                rows.append({"log_id": split, "standard_split": split, "prompt": prompt, "candidates": [{"label": 0}, {"label": 1}]})
+        result = build_prompt_split(rows, min_rankable=1, min_prompts=1)
+        self.assertTrue(result["valid"])
+        self.assertFalse(any(result["prompt_overlap"].values()))
+        self.assertEqual(set(result["prompt_owners"].values()), {"train", "validation", "test"})
+        rows.append(dict(rows[0], standard_split="test"))
+        with self.assertRaises(ValueError):
+            build_prompt_split(rows, min_rankable=1, min_prompts=1)
+
+    def test_all_modes_finite_backward_with_no_projected_camera(self):
+        import torch
+        from train_refav_multiview_baseline import CameraScorer
+        args = (torch.randn(7, 8), torch.randn(7, 3), torch.zeros(7, dtype=torch.long),
+                torch.zeros(7, 7, 6), torch.randn(7, 1024), torch.randn(1024), torch.zeros(7, dtype=torch.long))
+        counts = {}
+        for mode in ("candidate_only", "metadata_only", "front_task_id", "all_task_id", "front_pooled", "all_pooled"):
+            model = CameraScorer(mode, 2, 3)
+            values = model(*args)
+            self.assertEqual(tuple(values.shape), (7,))
+            self.assertTrue(torch.isfinite(values).all())
+            values.sum().backward()
+            for parameter in model.parameters():
+                if parameter.grad is not None:
+                    self.assertTrue(torch.isfinite(parameter.grad).all(), mode)
+            counts[mode] = sum(p.numel() for p in model.parameters())
+        self.assertEqual(counts["front_pooled"], counts["all_pooled"])
+        self.assertEqual(counts["front_task_id"], counts["all_task_id"])
+
+    def test_box_normalization_uses_each_camera_dimensions(self):
+        from train_refav_multiview_baseline import box_features
+        self.assertEqual(box_features([0, 0, 2048, 1550], 2048, 1550), [0, 0, 1, 1, 1, 1])
 
 
 if __name__ == "__main__":
