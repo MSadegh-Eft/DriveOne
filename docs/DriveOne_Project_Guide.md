@@ -1675,35 +1675,34 @@ attention block to pool the cameras. A learned `no_view` value represents a
 candidate outside all cameras. Unknown labels stay in ranking lists and are
 omitted from BCE loss.
 
-The true prompt-held-out split has no normalized prompt overlap between split
-owners, but the validation owner split has only 64 rankable groups. The
-pre-registered minimum is 100, so this nine-log run cannot make a language
-generalization claim.
+The corrected exact prompt-held-out split has no normalized prompt overlap and
+has 158, 186, and 121 rankable groups in train, validation, and test. It
+supports an exact-string holdout, but it does not test semantic paraphrase
+generalization.
 
 The test results are:
 
 | Method | Seed 0 mAP | Seed 1 mAP | Seed 0 Recall@1 | Seed 1 Recall@1 |
 |---|---:|---:|---:|---:|
-| All-camera pooled PE | 0.1333 | 0.1295 | 0.0270 | 0.0405 |
-| All-camera task ID | 0.1098 | 0.1081 | 0.0270 | 0.0135 |
-| Front-camera pooled PE | 0.0629 | 0.0484 | 0.0135 | 0.0000 |
-| Candidate-only learned | 0.0922 | 0.0830 | 0.0495 | 0.0360 |
-| Metadata-only learned | 0.0720 | 0.0614 | 0.0270 | 0.0180 |
+| All-camera pooled PE | 0.1238 | 0.1353 | 0.0315 | 0.0360 |
+| All-camera task ID | 0.1199 | 0.0802 | 0.0270 | 0.0090 |
+| Front-camera pooled PE | 0.0716 | 0.0741 | 0.0135 | 0.0225 |
+| Candidate-only learned | 0.0948 | 0.0861 | 0.0541 | 0.0405 |
+| Metadata-only learned | 0.0724 | 0.0752 | 0.0270 | 0.0270 |
 | Tracker-score control | 0.1625 | 0.1625 | 0.0315 | 0.0315 |
 | Maximum projected-area control | 0.1002 | 0.1002 | 0.0811 | 0.0811 |
 
-The camera repair helps: all-camera pooled PE is about 0.07 mAP above the old
-front-camera pooled model. It still does not pass the scorer gate because
+The camera repair helps: all-camera pooled PE is about 0.05–0.06 mAP above the
+corrected front-camera pooled model. It still does not pass the scorer gate because
 tracker-score ranking is stronger. Across all splits, 266 groups meet the
 score-and-size hard-negative definition; 72 of those are rankable test groups.
-On those test groups, all-camera pooled mAP is 0.1479 for seed 0 and 0.1331
-for seed 1, while the tracker-score control is 0.1541 for both seeds. The
-pooled model therefore has not shown that it beats a simple tracker shortcut.
+The v2 report recomputes this subset and keeps it separate from the full-pool
+result; the pooled model remains below the tracker control.
 
 The paired seed-average difference in mAP (all-camera pooled minus tracker
-score) is about −0.031, with a bootstrap 95% interval of approximately
-[-0.064, 0.001]. The difference against all-camera task ID is positive, about
-+0.022 mAP, but the stronger tracker control remains the relevant comparison.
+score) is about −0.033, with a bootstrap 95% interval of approximately
+[-0.068, 0.002]. The difference against all-camera task ID is positive, about
++0.030 mAP, but the stronger tracker control remains the relevant comparison.
 
 The recorded decision is `CAMERA_FIX_HELPS_BUT_GATE_FAILED`. This is a useful
 diagnosis, not a reason to add a larger architecture. The camera mismatch was
