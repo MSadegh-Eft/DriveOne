@@ -217,3 +217,44 @@ frozen_pooled_baseline_gate:
   decision: POOLED_BASELINE_GATE_FAILED
   proceed_to_patch_tokens: false
   reason: "Pooled PE is below task ID, metadata-only, candidate-only, and fixed front-center projected-area controls; calibration is worse."
+
+multiview_baseline_gate:
+  gate_version: refav-frozen-pooled-multiview-v1
+  status: CAMERA_FIX_HELPS_BUT_GATE_FAILED
+  source: le3de2e_causal
+  export_dir: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1"
+  export_manifest: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/refav_multiview_export_manifest.json"
+  camera_names: [ring_front_center, ring_front_left, ring_front_right, ring_rear_left, ring_rear_right, ring_side_left, ring_side_right]
+  camera_tolerance_ms: 100
+  candidate_pool: "identical to v6 causal pool; all seven frames attached after pool construction"
+  candidate_pool_hash_unchanged: true
+  frame_coverage_fraction: 1.0
+  feature_config: PE-Core-L14-336
+  feature_dtype: float32
+  feature_cache: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/pe_core_multiview_features.pt"
+  feature_cache_sha256: "7760f179fcee893a9e0751d64896ec9017af61175e604827fdbedf9368606330"
+  model_result_seed0: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/baseline_results_seed0.json"
+  model_result_seed1: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/baseline_results_seed1.json"
+  report: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/refav_multiview_gate_report.json"
+  report_sha256: "2c3a0f8d87cde9baee2b608f94f33e0d43e723fc08401ef0d50adf4774aa933f"
+  export_manifest_sha256: "0e6e83e534592cb7bbd65e4d4012daec9f0840bed4183217f0095536c036ffdd"
+  prompt_holdout_manifest: "/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/prompt_holdout_manifest.json"
+  prompt_holdout_manifest_sha256: "2862406257498167985808ba2e69ce84be1dfd7120cd92f8449fedd385d4d883"
+  prompt_holdout_status: PROMPT_HOLDOUT_INSUFFICIENT
+  unknown_policy: "retain null labels in ranking; omit only from BCE and labeled-only calibration"
+  seeds: [0, 1]
+  epochs: 12
+  hard_negative_groups_all_splits: 266
+  hard_negative_rankable_test_groups: 72
+  test_results_seed0:
+    all_camera_pooled_mAP: 0.1333
+    all_camera_task_id_mAP: 0.1098
+    tracker_score_mAP: 0.1625
+    max_projected_area_mAP: 0.1002
+  test_results_seed1:
+    all_camera_pooled_mAP: 0.1295
+    all_camera_task_id_mAP: 0.1081
+    tracker_score_mAP: 0.1625
+    max_projected_area_mAP: 0.1002
+  proceed_to_patch_tokens: false
+  reason: "All-camera input improves the front-camera pooled baseline, but tracker-score ranking remains stronger; prompt-held-out validation has only 64 rankable groups and the required independent-log language claim is not supported."
