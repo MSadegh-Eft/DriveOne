@@ -245,3 +245,28 @@ Next: rerun candidate-only, metadata-only, task-ID, and pooled-PE controls on
 the causal pool with one seed, then a second seed if reproducible. Report both
 operational unknown-retained and labeled-only metric bounds. Do not add patch
 tokens, Qwen, temporal input, trajectories, or distillation yet.
+
+## All-camera repair result (2026-10-14)
+
+We reran the same nine-log experiment with all seven ring cameras. The source
+candidate pool stayed unchanged and every selected timestamp had all seven
+camera frames. The PE cache has 2,016 image features and 72 text features.
+Unknown candidates remain explicit in the ranking pool.
+
+The camera fix helps: all-camera pooled PE reaches 0.1333/0.1295 test mAP for
+seeds 0/1, compared with 0.0629/0.0484 for the old front-camera pooled model.
+However, tracker-score ranking remains stronger at 0.1625 mAP, and the
+maximum projected-area control reaches 0.1002 mAP with 0.0811 Recall@1. The
+all-camera pooled model is not yet a useful replacement for these controls.
+
+The prompt-disjoint split has no normalized prompt overlap, but only 64
+rankable validation groups, below the required 100. It cannot support a
+language-generalization claim. The report marks the gate
+`CAMERA_FIX_HELPS_BUT_GATE_FAILED`.
+
+Do not add patch tokens, Qwen, temporal frames, trajectories, or distillation.
+The next valid action is to repeat this fixed all-camera protocol on more
+independent complete logs, or redesign the candidate interface so tracker
+confidence and geometry cannot explain the relevance labels. See
+`docs/refav_multiview_baseline.md` and the external JSON report in the
+multiview asset directory.

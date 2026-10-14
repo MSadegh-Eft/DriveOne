@@ -90,3 +90,21 @@ and distance controls reached 0.533 and 0.446 mAP on the official replay pool.
 must reach at least 80% external referred availability, at least 90% projection,
 matching-threshold change no larger than 10 points, and no dominant metadata
 shortcut on the same candidates.
+
+## 2026-10-14 — All-camera repair helps but does not pass the scorer gate
+
+**Decision:** Keep patch tokens, Qwen, temporal input, trajectories, and
+distillation deferred.
+
+**Evidence:** The seven-camera export preserved the Le3DE2E causal candidate
+pool hash and had all seven camera frames at every selected timestamp. Frozen
+all-camera pooled PE scored 0.1333 and 0.1295 test mAP for seeds 0 and 1,
+above the old front-camera pooled results of 0.0629 and 0.0484. Tracker-score
+ranking still scored 0.1625 mAP, and maximum projected-area ranking scored
+0.1002 mAP with 0.0811 Recall@1. The prompt-held-out validation owner split
+has only 64 rankable groups, so it is insufficient for a language claim.
+
+**Next reversal condition:** Repeat the same controls on more independent
+complete logs and require the all-camera scorer to beat tracker and metadata
+controls under hard negatives, log-disjoint testing, and a valid prompt-held-
+out split. Otherwise stop the RefAV branch or redesign its candidate pool.

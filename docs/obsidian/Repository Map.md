@@ -17,6 +17,13 @@
 | [`scripts/export_refav_subset.py`](../../scripts/export_refav_subset.py) | Exports fixed train/validation/test ranking groups and JSONL files | `pandas`, `pyarrow` |
 | [`scripts/extract_pe_features.py`](../../scripts/extract_pe_features.py) | Extracts frozen PE pooled image and text features for a subset | official `perception_models`, `torch`, Pillow |
 | [`scripts/train_refav_baselines.py`](../../scripts/train_refav_baselines.py) | Trains candidate-only, metadata-only, task-ID, and pooled-PE controls | `torch` |
+| [`src/driveone/data/refav_multiview_export.py`](../../src/driveone/data/refav_multiview_export.py) | Attaches the fixed seven-camera frame set to the unchanged Le3DE2E candidate pool | `numpy`, AV2 helpers, camera assets |
+| [`scripts/export_refav_multiview.py`](../../scripts/export_refav_multiview.py) | Writes the deterministic seven-camera JSONL export and provenance manifest | multiview data adapter |
+| [`scripts/build_refav_prompt_split.py`](../../scripts/build_refav_prompt_split.py) | Checks normalized prompt ownership and reports whether prompt holdout is large enough | JSONL export |
+| [`scripts/extract_pe_multiview.py`](../../scripts/extract_pe_multiview.py) | Extracts frozen PE image features for all camera frames and text features for all prompts | official `perception_models`, `torch`, Pillow |
+| [`scripts/train_refav_multiview_baseline.py`](../../scripts/train_refav_multiview_baseline.py) | Runs matched front/all-camera controls and the smallest question-conditioned camera scorer | `torch`, frozen PE cache |
+| [`scripts/report_refav_multiview.py`](../../scripts/report_refav_multiview.py) | Produces candidate-count, hard-negative, coverage, and paired-bootstrap gate report | `numpy`, external result JSON |
+| [`tests/test_refav_multiview.py`](../../tests/test_refav_multiview.py) | Tests camera order, unknown preservation, fixed-frame policy, prompt normalization, and metric bounds | multiview adapter and baseline metrics |
 | [`scripts/diagnose_refav_protocol.py`](../../scripts/diagnose_refav_protocol.py) | Runs the CPU-only shortcut and label/geometry diagnosis on fixed subsets | `driveone.eval.refav_diagnosis` |
 | [`src/driveone/eval/refav_diagnosis.py`](../../src/driveone/eval/refav_diagnosis.py) | Computes label distributions, visibility/geometry summaries, stratified controls, and the diagnosis decision | `numpy`, `driveone.eval.refav_metrics` |
 | [`configs/refav_pilot.yaml`](../../configs/refav_pilot.yaml) | Protocol, provenance, candidate restrictions, split rules, and strict requirements | Verifier |
@@ -28,6 +35,7 @@
 | [`docs/refav_data_contract.md`](../../docs/refav_data_contract.md) | Formal contract and recorded real-data audit result | Official RefAV/AV2 facts |
 | [`docs/refav_baseline_smoke.md`](../../docs/refav_baseline_smoke.md) | Reproduction record and early gate decision for frozen-PE controls | External subset and PE artifacts |
 | [`docs/refav_protocol_diagnosis.md`](../../docs/refav_protocol_diagnosis.md) | Results and decision from the 500-group protocol-diagnosis gate | External diagnosis JSON |
+| [`docs/refav_multiview_baseline.md`](../../docs/refav_multiview_baseline.md) | Results and decision from the all-seven-camera frozen pooled-PE gate | External multiview export and result JSON |
 | [`docs/DriveOne_Project_Guide.md`](../DriveOne_Project_Guide.md) | Linear, plain-language explanation of the project, roadmap, code, and current evidence | Repository state and external run artifacts |
 | [`README.md`](../../README.md) | Short entry point for contributors | All of the above |
 | [`CONTRIBUTING.md`](../../CONTRIBUTING.md) | Rules that prevent invalid experiments and untracked artifacts | Project policy |

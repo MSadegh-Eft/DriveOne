@@ -1647,3 +1647,68 @@ with every control matched to it, or record RefAV as a negative branch and
 choose a task with a fairer candidate interface. Patch tokens, Qwen,
 distillation, temporal frames, trajectories, and deployment optimization stay
 deferred until that choice is resolved.
+
+## 20. The all-camera repair experiment
+
+The next experiment kept the Le3DE2E candidate pool, labels, optimizer, and
+ranking rules fixed, then gave the scorer all seven ring-camera images at every
+timestamp. This isolates camera coverage from model design. The implementation
+is in `src/driveone/data/refav_multiview_export.py` and
+`scripts/train_refav_multiview_baseline.py`. The external artifacts are under
+`/ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/` and are not
+committed to Git.
+
+The export has 2,880 groups and all seven camera frames are present at every
+selected timestamp. The candidate-pool hash is unchanged. Positive candidates
+project into at least one camera in every split. This is geometric coverage;
+it does not prove that the object is visible through occlusion or image quality.
+
+The frozen PE cache contains 2,016 image features, one for each of 288
+timestamps and seven cameras, with shape `[2016, 1024]`. It also contains 72
+question features with shape `[72, 1024]`. PE is still frozen
+`PE-Core-L14-336`. The first extraction used GPU 2 and float32.
+
+The new scorer uses one shared candidate head. For each candidate it projects
+the seven camera features to a small width, combines each with that candidate's
+camera-specific box and projection mask, and uses one question-conditioned
+attention block to pool the cameras. A learned `no_view` value represents a
+candidate outside all cameras. Unknown labels stay in ranking lists and are
+omitted from BCE loss.
+
+The true prompt-held-out split has no normalized prompt overlap between split
+owners, but the validation owner split has only 64 rankable groups. The
+pre-registered minimum is 100, so this nine-log run cannot make a language
+generalization claim.
+
+The test results are:
+
+| Method | Seed 0 mAP | Seed 1 mAP | Seed 0 Recall@1 | Seed 1 Recall@1 |
+|---|---:|---:|---:|---:|
+| All-camera pooled PE | 0.1333 | 0.1295 | 0.0270 | 0.0405 |
+| All-camera task ID | 0.1098 | 0.1081 | 0.0270 | 0.0135 |
+| Front-camera pooled PE | 0.0629 | 0.0484 | 0.0135 | 0.0000 |
+| Candidate-only learned | 0.0922 | 0.0830 | 0.0495 | 0.0360 |
+| Metadata-only learned | 0.0720 | 0.0614 | 0.0270 | 0.0180 |
+| Tracker-score control | 0.1625 | 0.1625 | 0.0315 | 0.0315 |
+| Maximum projected-area control | 0.1002 | 0.1002 | 0.0811 | 0.0811 |
+
+The camera repair helps: all-camera pooled PE is about 0.07 mAP above the old
+front-camera pooled model. It still does not pass the scorer gate because
+tracker-score ranking is stronger. Across all splits, 266 groups meet the
+score-and-size hard-negative definition; 72 of those are rankable test groups.
+On those test groups, all-camera pooled mAP is 0.1479 for seed 0 and 0.1331
+for seed 1, while the tracker-score control is 0.1541 for both seeds. The
+pooled model therefore has not shown that it beats a simple tracker shortcut.
+
+The paired seed-average difference in mAP (all-camera pooled minus tracker
+score) is about −0.031, with a bootstrap 95% interval of approximately
+[-0.064, 0.001]. The difference against all-camera task ID is positive, about
++0.022 mAP, but the stronger tracker control remains the relevant comparison.
+
+The recorded decision is `CAMERA_FIX_HELPS_BUT_GATE_FAILED`. This is a useful
+diagnosis, not a reason to add a larger architecture. The camera mismatch was
+real, but fixing it did not remove the candidate-pool shortcut. Keep patch
+tokens, PE-Spatial, temporal frames, Qwen, trajectories, and distillation
+deferred. The next research choice is to collect more independent complete
+logs and repeat the same all-camera test, or redesign the candidate interface
+so tracker confidence and geometry cannot explain the relevance label.

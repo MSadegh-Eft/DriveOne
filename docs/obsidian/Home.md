@@ -60,3 +60,12 @@ Raw tracker and camera files go through the preparation adapter, become a fixed 
 - [[Glossary]]
 - [Repository README](../../README.md)
 - [RefAV contract](../../docs/refav_data_contract.md)
+
+## Latest camera-coverage result
+
+The seven-camera repair improved pooled PE to 0.1333/0.1295 test mAP for
+seeds 0/1, compared with 0.0629/0.0484 from the old front-camera input.
+Tracker-score ranking remains stronger at 0.1625 mAP, and the prompt-held-out
+validation split has only 64 rankable groups. The current decision is
+`CAMERA_FIX_HELPS_BUT_GATE_FAILED`; see [[Current Status and Next Steps]] and
+`docs/refav_multiview_baseline.md`.
