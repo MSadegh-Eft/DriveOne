@@ -1,0 +1,77 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+
+from PIL import Image, ImageChops
+
+from driveone.qwen_scorer import (
+    build_verbalizer,
+    candidate_images,
+    known_label,
+    overlay_candidate,
+)
+
+
+class FakeTokenizer:
+    """Small tokenizer double for testing verbalizer selection."""
+
+    def __call__(self, text, add_special_tokens=False):
+        values = {" YES": [10], " NO": [11]}
+        return {"input_ids": values.get(text, [20, 21])}
+
+
+class QwenScorerTests(unittest.TestCase):
+    def _group(self, directory: Path):
+        cameras = [
+            "ring_front_center", "ring_front_left", "ring_front_right",
+            "ring_rear_left", "ring_rear_right", "ring_side_left", "ring_side_right",
+        ]
+        frames = []
+        for camera in cameras:
+            path = directory / f"{camera}.png"
+            Image.new("RGB", (100, 80), (10, 20, 30)).save(path)
+            frames.append({"camera_name": camera, "image_path": str(path)})
+        return {
+            "camera_frames": frames,
+            "candidates": [],
+        }
+
+    def test_contact_sheet_keeps_all_seven_views_and_fixed_shape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            group = self._group(Path(directory))
+            candidate = {"projected_boxes": [[10, 10, 40, 40]] * 7}
+            images = candidate_images(group, candidate)
+            self.assertEqual(len(images), 1)
+            self.assertEqual(images[0].size, (896, 336))
+
+    def test_overlay_does_not_modify_source_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "frame.png"
+            original = Image.new("RGB", (50, 40), (1, 2, 3))
+            original.save(path)
+            before = Image.open(path).copy()
+            marked = overlay_candidate(path, [5, 5, 20, 20])
+            after = Image.open(path)
+            self.assertIsNone(ImageChops.difference(before, after).getbbox())
+            self.assertIsNotNone(ImageChops.difference(marked, before).getbbox())
+
+    def test_verbalizer_requires_single_token_yes_and_no(self):
+        verbalizer = build_verbalizer(FakeTokenizer())
+        self.assertEqual(verbalizer.relevant_id, 10)
+        self.assertEqual(verbalizer.not_relevant_id, 11)
+        self.assertEqual(verbalizer.relevant_text, " YES")
+        self.assertEqual(verbalizer.not_relevant_text, " NO")
+
+    def test_unknown_label_is_preserved(self):
+        self.assertIsNone(known_label({"label": None}))
+        self.assertIsNone(known_label({"label": 99}))
+        self.assertEqual(known_label({"label": 0}), 1)
+        self.assertEqual(known_label({"label": 1}), 0)
+        self.assertEqual(known_label({"label": 2}), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,6 +13,7 @@ dependencies = []
 dev = ["pytest>=8"]
 pe = ["torch", "pillow"]
 refav = ["numpy", "pandas", "pyarrow", "scipy", "av2==0.3.6"]
+qwen = ["transformers>=4.57", "peft>=0.14", "qwen-vl-utils", "rich>=13", "tqdm>=4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
