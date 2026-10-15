@@ -71,7 +71,31 @@ def group_key(group: dict[str, Any]) -> tuple[str, str, int]:
 def select_groups(groups: list[dict[str, Any]], split: str, maximum: int | None) -> list[dict[str, Any]]:
     values = [group for group in groups if group["standard_split"] == split]
     values.sort(key=group_key)
-    return values[:maximum] if maximum else values
+    if not maximum or len(values) <= maximum:
+        return values
+    # A simple prefix would often select many timestamps from one log.  For
+    # smoke tests, round-robin over logs gives a cheap check that the pipeline
+    # works across the available log-disjoint split rather than memorizing one
+    # scene.  The full experiment still uses every group.
+    by_log: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for group in values:
+        by_log[str(group["log_id"])].append(group)
+    selected: list[dict[str, Any]] = []
+    log_ids = sorted(by_log)
+    offset = 0
+    while len(selected) < maximum:
+        added = False
+        for log_id in log_ids:
+            rows = by_log[log_id]
+            if offset < len(rows):
+                selected.append(rows[offset])
+                added = True
+                if len(selected) == maximum:
+                    break
+        if not added:
+            break
+        offset += 1
+    return selected
 
 
 def rankable(group: dict[str, Any]) -> bool:

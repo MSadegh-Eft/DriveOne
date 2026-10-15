@@ -92,6 +92,16 @@ class QwenScorerTests(unittest.TestCase):
         enable_lora_input_gradients(wrapper)
         self.assertTrue(wrapper.base.called)
 
+    def test_smoke_group_selection_round_robins_logs(self):
+        from scripts.train_qwen_refav_scorer import select_groups
+
+        rows = []
+        for log_id in ("log-b", "log-a", "log-c"):
+            for timestamp in (1, 2):
+                rows.append({"log_id": log_id, "prompt": "q", "timestamp_ns": timestamp, "standard_split": "train"})
+        selected = select_groups(rows, "train", 3)
+        self.assertEqual([row["log_id"] for row in selected], ["log-a", "log-b", "log-c"])
+
 
 if __name__ == "__main__":
     unittest.main()
