@@ -141,6 +141,26 @@ def apply_lora(model, *, rank: int = 16, alpha: int = 32, dropout: float = 0.05)
     return get_peft_model(model, config)
 
 
+def enable_lora_input_gradients(model) -> None:
+    """Make checkpointed hidden states differentiable through a PEFT wrapper.
+
+    Transformers exposes this hook on the base Qwen model.  Calling a method
+    found only on the PEFT wrapper is version-dependent, so resolve the base
+    model explicitly and attach the hook there.
+    """
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    if hasattr(base, "enable_input_require_grads"):
+        base.enable_input_require_grads()
+        return
+    embeddings = base.get_input_embeddings()
+
+    def make_inputs_require_grads(_module, _inputs, output):
+        if hasattr(output, "requires_grad_"):
+            output.requires_grad_(True)
+
+    embeddings.register_forward_hook(make_inputs_require_grads)
+
+
 def known_label(candidate: dict[str, Any]) -> int | None:
     label = candidate.get("label")
     if label not in (0, 1, 2):

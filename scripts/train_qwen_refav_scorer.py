@@ -31,6 +31,7 @@ from driveone.qwen_scorer import (  # noqa: E402
     apply_lora,
     build_verbalizer,
     candidate_images,
+    enable_lora_input_gradients,
     known_label,
     next_token_logits,
     prepare_inputs,
@@ -350,11 +351,18 @@ def main() -> int:
         model = apply_lora(model)
         model.config.use_cache = False
         if hasattr(model, "gradient_checkpointing_enable"):
-            model.gradient_checkpointing_enable()
-        if hasattr(model, "enable_input_require_grads"):
-            model.enable_input_require_grads()
-        elif hasattr(model, "get_base_model") and hasattr(model.get_base_model(), "enable_input_require_grads"):
-            model.get_base_model().enable_input_require_grads()
+            # Qwen3-VL decoder/vision blocks are implemented with the newer
+            # GradientCheckpointingLayer API.  Non-reentrant checkpointing
+            # does not require a floating input tensor to carry gradients and
+            # avoids the misleading "Gradients will be None" warning that
+            # appears with the legacy reentrant default.
+            try:
+                model.gradient_checkpointing_enable(
+                    gradient_checkpointing_kwargs={"use_reentrant": False}
+                )
+            except TypeError:
+                model.gradient_checkpointing_enable()
+        enable_lora_input_gradients(model)
         model.print_trainable_parameters()
         optimizer = torch.optim.AdamW([parameter for parameter in model.parameters() if parameter.requires_grad], lr=1e-5, weight_decay=0.0)
         scaler = torch.amp.GradScaler("cuda", enabled=False)

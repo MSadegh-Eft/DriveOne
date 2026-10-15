@@ -10,6 +10,7 @@ from PIL import Image, ImageChops
 from driveone.qwen_scorer import (
     build_verbalizer,
     candidate_images,
+    enable_lora_input_gradients,
     known_label,
     overlay_candidate,
 )
@@ -71,6 +72,25 @@ class QwenScorerTests(unittest.TestCase):
         self.assertEqual(known_label({"label": 0}), 1)
         self.assertEqual(known_label({"label": 1}), 0)
         self.assertEqual(known_label({"label": 2}), 0)
+
+    def test_input_gradient_helper_uses_base_model_hook(self):
+        class Base:
+            def __init__(self):
+                self.called = False
+
+            def enable_input_require_grads(self):
+                self.called = True
+
+        class Wrapper:
+            def __init__(self):
+                self.base = Base()
+
+            def get_base_model(self):
+                return self.base
+
+        wrapper = Wrapper()
+        enable_lora_input_gradients(wrapper)
+        self.assertTrue(wrapper.base.called)
 
 
 if __name__ == "__main__":
