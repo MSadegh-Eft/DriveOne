@@ -358,7 +358,9 @@ def main() -> int:
         if args.rankable_only:
             selected = [group for group in selected if rankable(group)]
         if args.max_groups:
-            selected = selected[:args.max_groups]
+            # Apply the cap after rankability filtering so a smoke run still
+            # covers multiple logs when some logs have non-rankable groups.
+            selected = select_groups(selected, split, args.max_groups)
         rows[split] = [limit_group_candidates(group, args.max_candidates_per_group) for group in selected]
     monitor = LocalMonitor(args.monitor, args.output, args.grad_accumulation, args.log_every)
     monitor.message(f"[bold cyan]Loading {args.model}[/bold cyan]")
