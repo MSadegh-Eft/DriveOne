@@ -1,0 +1,83 @@
+# Qwen3-VL candidate scorer experiment.
+# Large data, model weights, caches, and run directories live outside Git.
+
+experiment:
+  name: qwen3_vl_refav_referred_track_scorer
+  task: RefAV referred-track ranking
+  status: smoke_test_before_40_log_run
+  unknown_policy: retain_unknown_in_operational_ranking
+  label_policy: train_only_on_referred_related_other
+
+model:
+  id: Qwen/Qwen3-VL-8B-Instruct
+  revision: main  # replace with an immutable HF revision for a final run
+  dtype: bfloat16_on_cuda_float32_on_cpu
+  vision_tower: frozen
+  answer_tokens:
+    positive: " YES"
+    negative: " NO"
+  scoring_rule: logit_positive_minus_logit_negative
+
+input:
+  camera_order:
+    - ring_front_center
+    - ring_front_left
+    - ring_front_right
+    - ring_rear_left
+    - ring_rear_right
+    - ring_side_left
+    - ring_side_right
+  representation: one_fixed_contact_sheet_containing_all_seven_views
+  contact_sheet_size: [896, 336]
+  candidate_overlay_color: [0, 255, 0]
+  candidate_overlay_width_px: 6
+  no_camera_view: explicit_unboxed_panels_and_projection_mask
+  max_pixels_inference: 50176
+  max_pixels_smoke_under_gpu_pressure: 12544
+  labels_and_tracker_metadata_in_prompt: false
+  future_information_in_prompt: false
+
+lora:
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+  rank: 16
+  alpha: 32
+  dropout: 0.05
+  learning_rate: 0.00001
+  epochs: 2
+  batch_size: 1
+  gradient_accumulation: 8
+  warmup_ratio: 0.03
+  gradient_checkpointing: true
+
+data:
+  current_smoke_groups:
+    - /ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/refav_multiview_train.jsonl
+    - /ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/refav_multiview_validation.jsonl
+    - /ehsan/m.sadegh/driveone_assets/refav/refav_multiview_gate_v1/refav_multiview_test.jsonl
+  current_sensor_log_count: 14
+  target_main_experiment_logs: 40
+  target_split_counts: {train: 24, validation: 8, test: 8}
+  split_units: log_id
+  prompt_holdout: exact_normalized_prompt_and_reviewed_paraphrase
+  candidate_pool_change: forbidden
+
+monitoring:
+  default: local
+  supported: [local, offline, wandb]
+  terminal: rich_and_tqdm
+  authoritative_artifacts: [config.json, progress.jsonl, epoch_metrics.jsonl, summary.json]
+  create_terminal_log_file: false
+  wandb_optional: true
+
+evaluation:
+  operational_metrics: [mAP, Recall@1]
+  known_label_metrics: [mAP, Recall@1, NLL, Brier, ECE]
+  strata: [log, split, candidate_count, hard_negative, prompt_holdout]
+  controls: [random, tracker_score, projected_area, candidate_only, pe_scorer, qwen_zero_shot]
+  acceptance_gain_map: 0.03
+  acceptance_gain_recall_at_1: 0.05
+  confidence_interval: paired_log_clustered_bootstrap_95
+
+artifacts:
+  root: /ehsan/m.sadegh/driveone_assets/refav/qwen_scorer_runs
+  git_policy: keep_weights_checkpoints_features_and_results_outside_git
