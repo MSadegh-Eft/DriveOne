@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Plan, download, and verify a selected RefAV sensor-log expansion.
+
+The default operation is planning only.  Pass ``download --execute`` when the
+plan has been reviewed.  The downloader copies camera, pose, calibration, and
+map files for selected logs.  It does not copy LiDAR unless
+``--include-lidar`` is explicitly supplied.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from driveone.data.refav_expansion import (  # noqa: E402
+    RING_CAMERAS,
+    SPLITS,
+    annotation_log_ids,
+    build_log_plan,
+    inventory_log,
+    sha256_file,
+    tracker_log_ids,
+)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def console_and_tqdm():
+    from rich.console import Console
+    from rich.table import Table
+    from tqdm import tqdm
+    return Console(), Table, tqdm
+
+
+def collect_inventory(sensor_root: Path, log_ids: list[str], *, hash_images: bool = False) -> dict[str, Any]:
+    console, _, tqdm = console_and_tqdm()
+    inventory: dict[str, Any] = {}
+    for log_id in tqdm(log_ids, desc="Inventory sensor logs", unit="log"):
+        value = inventory_log(sensor_root / log_id, log_id, hash_images=hash_images)
+        inventory[log_id] = value
+        state = "complete" if value["complete_for_refav_projection"] else "incomplete"
+        console.print(
+            f"[cyan]{log_id}[/cyan] {state}; "
+            f"images={value['image_count']} bytes={value['image_bytes']:,}"
+        )
+    return inventory
+
+
+def print_plan(plan: dict[str, Any], inventory: dict[str, Any]) -> None:
+    console, Table, _ = console_and_tqdm()
+    table = Table(title="RefAV selected-log expansion")
+    for column in ("split", "target", "selected", "already complete", "to download"):
+        table.add_column(column)
+    for split in SPLITS:
+        logs = plan["splits"][split]
+        local = sum(
+            bool(inventory.get(log, {}).get("complete_for_refav_projection", False))
+            for log in logs
+        )
+        table.add_row(
+            split,
+            str(plan["target_counts"][split]),
+            str(len(logs)),
+            str(local),
+            str(len(logs) - local),
+        )
+    console.print(table)
+    console.print(
+        f"Eligible official logs: {plan['source_eligible_log_count']}; "
+        f"selected: {len(plan['all_selected_logs'])}"
+    )
+    console.print(
+        "[yellow]This is log-disjoint planning. Prompt holdout is checked only "
+        "after group export.[/yellow]"
+    )
+
+
+def make_plan(args: argparse.Namespace) -> int:
+    console, _, _ = console_and_tqdm()
+    annotation_logs, _ = annotation_log_ids(args.annotations)
+    tracker_logs = tracker_log_ids(args.tracker)
+    candidate_logs = sorted(set(annotation_logs) & set(tracker_logs))
+    inventory = collect_inventory(args.sensor_root, candidate_logs, hash_images=args.hash_images)
+    preserved = read_json(args.preserve_plan) if args.preserve_plan else None
+    plan = build_log_plan(
+        annotation_logs=annotation_logs,
+        tracker_logs=tracker_logs,
+        local_inventory=inventory,
+        preserved_plan=preserved,
+        counts={"train": args.train, "validation": args.validation, "test": args.test},
+        seed=args.seed,
+    )
+    plan.update({
+        "annotation_path": str(args.annotations.resolve()),
+        "annotation_sha256": sha256_file(args.annotations),
+        "tracker_path": str(args.tracker.resolve()),
+        "tracker_sha256": sha256_file(args.tracker),
+        "sensor_root": str(args.sensor_root.resolve()),
+        "inventory": {log: inventory[log] for log in plan["all_selected_logs"]},
+        "download_policy": {
+            "s3_sensor_prefix": args.s3_prefix,
+            "camera_names": list(RING_CAMERAS),
+            "copies_lidar": bool(args.include_lidar),
+            "copies_pose_calibration_map": True,
+        },
+    })
+    write_json(args.output, plan)
+    print_plan(plan, inventory)
+    console.print(f"[green]Wrote plan:[/green] {args.output.resolve()}")
+    return 0
+
+
+def s5cmd_patterns(log_id: str, s3_prefix: str, local_root: Path, include_lidar: bool) -> list[tuple[str, Path]]:
+    source_root = f"{s3_prefix.rstrip('/')}/{log_id}"
+    local_log = local_root / log_id
+    patterns: list[tuple[str, Path]] = [
+        (f"{source_root}/city_SE3_egovehicle.feather", local_log),
+        (f"{source_root}/calibration/*", local_log / "calibration"),
+        (f"{source_root}/map/*", local_log / "map"),
+    ]
+    for camera in RING_CAMERAS:
+        patterns.append((f"{source_root}/sensors/cameras/{camera}/*.jpg", local_log / "sensors" / "cameras" / camera))
+    if include_lidar:
+        patterns.append((f"{source_root}/sensors/lidar/*", local_log / "sensors" / "lidar"))
+    return patterns
+
+
+def run_s5cmd(source: str, destination: Path, *, s5cmd: str) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    command = [s5cmd, "--no-sign-request", "cp", source, str(destination) + "/"]
+    print("$ " + " ".join(command), flush=True)
+    subprocess.run(command, check=True)
+
+
+def download_plan(args: argparse.Namespace) -> int:
+    console, _, tqdm = console_and_tqdm()
+    plan = read_json(args.plan)
+    if not args.execute:
+        console.print("[yellow]Dry run: no files will be downloaded. Use --execute to start.[/yellow]")
+    if args.execute and shutil.which(args.s5cmd) is None:
+        raise SystemExit(
+            f"Could not find {args.s5cmd!r}. Install s5cmd first or pass --s5cmd /path/to/s5cmd."
+        )
+    selected = list(plan["all_selected_logs"])
+    progress = tqdm(selected, desc="Download selected logs", unit="log")
+    for log_id in progress:
+        progress.set_postfix_str(log_id[:8])
+        patterns = s5cmd_patterns(log_id, args.s3_prefix, args.sensor_root, args.include_lidar)
+        if not args.execute:
+            for source, destination in patterns:
+                print(f"DRY RUN: {source} -> {destination}")
+            continue
+        with console.status(f"[cyan]Downloading {log_id}[/cyan]", spinner="dots"):
+            for source, destination in patterns:
+                run_s5cmd(source, destination, s5cmd=args.s5cmd)
+        console.print(f"[green]Finished {log_id}[/green]")
+
+    inventory = collect_inventory(args.sensor_root, selected, hash_images=args.hash_images)
+    manifest = {
+        "version": "driveone-refav-download-manifest-v1",
+        "plan": str(args.plan.resolve()),
+        "plan_sha256": sha256_file(args.plan),
+        "sensor_root": str(args.sensor_root.resolve()),
+        "s3_prefix": args.s3_prefix,
+        "s5cmd": args.s5cmd,
+        "executed": bool(args.execute),
+        "include_lidar": bool(args.include_lidar),
+        "inventory": inventory,
+        "complete_log_count": sum(value["complete_for_refav_projection"] for value in inventory.values()),
+    }
+    write_json(args.manifest, manifest)
+    console.print(f"[green]Wrote manifest:[/green] {args.manifest.resolve()}")
+    return 0
+
+
+def add_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--annotations", type=Path, required=True)
+    parser.add_argument("--tracker", type=Path, required=True)
+    parser.add_argument("--sensor-root", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=20261015)
+    parser.add_argument("--hash-images", action="store_true")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    plan = subparsers.add_parser("plan", help="inventory and write a deterministic log plan")
+    add_common(plan)
+    plan.add_argument("--output", type=Path, required=True)
+    plan.add_argument("--preserve-plan", type=Path)
+    plan.add_argument("--train", type=int, default=24)
+    plan.add_argument("--validation", type=int, default=8)
+    plan.add_argument("--test", type=int, default=8)
+    plan.add_argument("--s3-prefix", default="s3://argoverse/datasets/av2/sensor")
+    plan.add_argument("--include-lidar", action="store_true")
+    plan.set_defaults(function=make_plan)
+
+    download = subparsers.add_parser("download", help="download a reviewed plan and verify it")
+    download.add_argument("--plan", type=Path, required=True)
+    download.add_argument("--sensor-root", type=Path, required=True)
+    download.add_argument("--manifest", type=Path, required=True)
+    download.add_argument("--s3-prefix", default="s3://argoverse/datasets/av2/sensor")
+    download.add_argument("--s5cmd", default="s5cmd")
+    download.add_argument("--include-lidar", action="store_true")
+    download.add_argument("--hash-images", action="store_true")
+    download.add_argument("--execute", action="store_true")
+    download.set_defaults(function=download_plan)
+
+    args = parser.parse_args()
+    return int(args.function(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

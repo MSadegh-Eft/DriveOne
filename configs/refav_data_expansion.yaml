@@ -1,0 +1,31 @@
+# Selected-log data expansion.  Paths point outside Git.
+
+source:
+  annotations: /ehsan/m.sadegh/driveone_assets/refav/official/scenario_mining_val_annotations.feather
+  tracker: /ehsan/m.sadegh/driveone_assets/refav/official/Le3DE2E_tracking_predictions_val.pkl
+  sensor_root: /ehsan/m.sadegh/driveone_assets/refav/av2_sensor_clean/val
+  s3_prefix: s3://argoverse/datasets/av2/sensor
+
+selection:
+  train_logs: 24
+  validation_logs: 8
+  test_logs: 8
+  seed: 20261015
+  preserve_existing_nine_log_plan: true
+  split_unit: log_id
+  prompt_holdout: checked_after_group_export
+
+download:
+  cameras: [ring_front_center, ring_front_left, ring_front_right, ring_rear_left, ring_rear_right, ring_side_left, ring_side_right]
+  pose: city_SE3_egovehicle.feather
+  calibration: [intrinsics.feather, egovehicle_SE3_sensor.feather]
+  map: true
+  lidar: false
+  source_license: Argoverse 2 terms apply; see official user guide
+
+outputs:
+  root: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40
+  plan: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/log_plan.json
+  download_manifest: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/download_manifest.json
+  repaired_feather: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/refav_le3de2e_repaired.feather
+  qwen_group_dir: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/qwen_groups
