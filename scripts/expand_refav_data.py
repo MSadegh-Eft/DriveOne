@@ -158,7 +158,14 @@ def download_plan(args: argparse.Namespace) -> int:
             f"Could not find {args.s5cmd!r}. Install s5cmd first or pass --s5cmd /path/to/s5cmd."
         )
     selected = list(plan["all_selected_logs"])
-    progress = tqdm(selected, desc="Download selected logs", unit="log")
+    initial_inventory = collect_inventory(args.sensor_root, selected, hash_images=False)
+    pending = [
+        log_id for log_id in selected
+        if not initial_inventory.get(log_id, {}).get("complete_for_refav_projection", False)
+    ]
+    console.print(f"[cyan]Complete logs to keep:[/cyan] {len(selected) - len(pending)}")
+    console.print(f"[cyan]Logs requiring download or repair:[/cyan] {len(pending)}")
+    progress = tqdm(pending, desc="Download selected logs", unit="log")
     for log_id in progress:
         progress.set_postfix_str(log_id[:8])
         patterns = s5cmd_patterns(log_id, args.s3_prefix, args.sensor_root, args.include_lidar)

@@ -201,6 +201,10 @@ def build_log_plan(
         )
 
     split_logs = {split: sorted(log for log, owner in assignment.items() if owner == split) for split in SPLITS}
+    selected_local_complete = sorted(
+        log for log in assignment
+        if bool(local_inventory.get(log, {}).get("complete_for_refav_projection", False))
+    )
     prompt_sets: dict[str, set[str]] = {}
     # The caller may add prompt sets after planning.  Keep this field explicit
     # so later scripts cannot mistake log disjointness for prompt holdout.
@@ -214,8 +218,8 @@ def build_log_plan(
         "source_eligible_log_count": len(eligible),
         "source_eligible_logs": eligible,
         "preserved_assignments": preserved,
-        "local_complete_logs_used": sorted(set(local_complete) & set(assignment)),
-        "logs_to_download": sorted(set(assignment) - set(local_complete)),
+        "local_complete_logs_used": selected_local_complete,
+        "logs_to_download": sorted(set(assignment) - set(selected_local_complete)),
         "prompt_holdout": {
             "status": "PENDING_GROUP_EXPORT",
             "log_split_is_not_prompt_holdout": True,
