@@ -45,6 +45,12 @@ evidence that the adapter can learn the pilot labels. It is not evidence yet
 that the model generalizes to unseen wording, new cities, or a larger
 candidate pool.
 
+A preliminary log-clustered bootstrap over the eight test logs gives a mean
+LoRA-minus-zero-shot mAP difference of **+0.109**, with a 95% interval of
+approximately **[+0.043, +0.172]**. This is a useful reproducibility check, but
+it is not the required paired per-group interval; the pilot has not saved raw
+per-group score arrays yet.
+
 ## Same-row deterministic controls
 
 The controls use exactly the same selected 100 test groups and the same
