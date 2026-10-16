@@ -38,6 +38,7 @@ from driveone.qwen_scorer import (  # noqa: E402
     verbalizer_score,
 )
 from train_refav_baselines import average_precision  # noqa: E402
+from build_refav_prompt_split import normalize_prompt  # noqa: E402
 
 
 def sha256_file(path: Path) -> str:
@@ -101,8 +102,18 @@ def group_key(group: dict[str, Any]) -> tuple[str, str, int]:
     return str(group["log_id"]), str(group["prompt"]), int(group["timestamp_ns"])
 
 
-def select_groups(groups: list[dict[str, Any]], split: str, maximum: int | None) -> list[dict[str, Any]]:
+def select_groups(
+    groups: list[dict[str, Any]],
+    split: str,
+    maximum: int | None,
+    prompt_manifest: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     values = [group for group in groups if group["standard_split"] == split]
+    if prompt_manifest is not None:
+        if not prompt_manifest.get("valid"):
+            raise ValueError("Prompt manifest does not pass the required split checks")
+        owners = prompt_manifest.get("prompt_owners", {})
+        values = [group for group in values if owners.get(normalize_prompt(group["prompt"])) == split]
     values.sort(key=group_key)
     if not maximum or len(values) <= maximum:
         return values
@@ -376,14 +387,16 @@ def main() -> int:
     parser.add_argument("--log-every", type=int, default=10)
     parser.add_argument("--monitor", choices=("local", "wandb", "offline"), default="local")
     parser.add_argument("--local-files-only", action="store_true")
+    parser.add_argument("--prompt-manifest", type=Path)
     args = parser.parse_args()
     seed_everything(args.seed)
     device = torch.device(args.device)
     args.output.mkdir(parents=True, exist_ok=True)
     progress_path = args.output / "progress.jsonl"
     config = vars(args).copy()
-    config.update({"git_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "python": platform.python_version(), "torch": torch.__version__, "timestamp": time.time()})
+    config.update({"git_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "python": platform.python_version(), "torch": torch.__version__, "prompt_manifest": str(args.prompt_manifest) if args.prompt_manifest else None, "timestamp": time.time()})
     (args.output / "config.json").write_text(json.dumps(config, indent=2, default=str) + "\n")
+    prompt_manifest = json.loads(args.prompt_manifest.read_text()) if args.prompt_manifest else None
     all_groups = read_groups(
         args.groups,
         max_groups_per_split=args.max_groups,
@@ -391,13 +404,13 @@ def main() -> int:
     )
     rows = {}
     for split in ("train", "validation", "test"):
-        selected = select_groups(all_groups, split, None)
+        selected = select_groups(all_groups, split, None, prompt_manifest)
         if args.rankable_only:
             selected = [group for group in selected if rankable(group)]
         if args.max_groups:
             # Apply the cap after rankability filtering so a smoke run still
             # covers multiple logs when some logs have non-rankable groups.
-            selected = select_groups(selected, split, args.max_groups)
+            selected = select_groups(selected, split, args.max_groups, prompt_manifest)
         rows[split] = [limit_group_candidates(group, args.max_candidates_per_group) for group in selected]
     monitor = LocalMonitor(args.monitor, args.output, args.grad_accumulation, args.log_every)
     monitor.message(f"[bold cyan]Loading {args.model}[/bold cyan]")

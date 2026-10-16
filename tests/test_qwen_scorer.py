@@ -107,6 +107,17 @@ class QwenScorerTests(unittest.TestCase):
         selected = select_groups(rows, "train", 3)
         self.assertEqual([row["log_id"] for row in selected], ["log-a", "log-b", "log-c"])
 
+    def test_group_selection_can_apply_exact_prompt_manifest(self):
+        from scripts.train_qwen_refav_scorer import select_groups
+
+        rows = [
+            {"log_id": "a", "prompt": "Vehicle  ahead", "timestamp_ns": 1, "standard_split": "train"},
+            {"log_id": "b", "prompt": "other", "timestamp_ns": 2, "standard_split": "train"},
+        ]
+        manifest = {"valid": True, "prompt_owners": {"vehicle ahead": "train", "other": "test"}}
+        selected = select_groups(rows, "train", None, manifest)
+        self.assertEqual(len(selected), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
