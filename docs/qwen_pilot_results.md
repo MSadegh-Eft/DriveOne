@@ -35,11 +35,15 @@ These are operational ranking metrics: unknown candidates remain in the pool.
 | Qwen LoRA seed 0 | train | 100 | 0.7631 | 0.61 | 0.6071 | 0.2062 | 0.0909 |
 | Qwen LoRA seed 0 | validation | 100 | 0.8692 | 0.77 | 0.6469 | 0.2236 | 0.0788 |
 | Qwen LoRA seed 0 | test | 100 | 0.8283 | 0.70 | 0.6143 | 0.2113 | 0.0612 |
+| Qwen LoRA seed 1 | train | 100 | 0.7789 | 0.64 | 0.6086 | 0.2067 | 0.0837 |
+| Qwen LoRA seed 1 | validation | 100 | 0.8292 | 0.71 | 0.6516 | 0.2253 | 0.0769 |
+| Qwen LoRA seed 1 | test | 100 | 0.8250 | 0.72 | 0.6168 | 0.2124 | 0.0617 |
 
-On this small test subset, LoRA improves over Qwen zero-shot by 0.1100 mAP
-and 0.16 Recall@1. This is evidence that the adapter can learn the pilot
-labels. It is not evidence yet that the model generalizes to unseen wording,
-new cities, or a larger candidate pool.
+On this small test subset, LoRA seed 0 improves over Qwen zero-shot by 0.1100
+mAP and 0.16 Recall@1. Seed 1 gives a similar test mAP and Recall@1. This is
+evidence that the adapter can learn the pilot labels. It is not evidence yet
+that the model generalizes to unseen wording, new cities, or a larger
+candidate pool.
 
 ## Same-row deterministic controls
 
@@ -61,11 +65,10 @@ a second seed.
 
 ## What remains pending
 
-1. Complete the seed-1 LoRA run on the same rows.
-2. Compute paired per-group differences and confidence intervals.
-3. Run LoRA on the exact prompt-held-out split.
-4. Compare against the all-camera PE scorer and controls on identical rows.
-5. Only after those checks, scale to the full selected 40-log training set.
+1. Compute paired per-group differences and confidence intervals.
+2. Run LoRA on the exact prompt-held-out split.
+3. Compare against the all-camera PE scorer and controls on identical rows.
+4. Only after those checks, scale to the full selected 40-log training set.
 
 The earlier all-camera PE result is not a direct numerical baseline for this
 table: it used a different nine-log evaluation artifact and a much larger,
