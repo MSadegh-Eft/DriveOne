@@ -118,6 +118,13 @@ class QwenScorerTests(unittest.TestCase):
         selected = select_groups(rows, "train", None, manifest)
         self.assertEqual(len(selected), 1)
 
+    def test_candidate_cap_keeps_positive_and_negative(self):
+        from scripts.train_qwen_refav_scorer import limit_group_candidates
+
+        group = {"candidates": [{"label": 1}, {"label": None}, {"label": 0}, {"label": 2}]}
+        capped = limit_group_candidates(group, 2)
+        self.assertEqual({candidate["label"] for candidate in capped["candidates"]}, {0, 1})
+
 
 if __name__ == "__main__":
     unittest.main()

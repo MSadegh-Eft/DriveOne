@@ -62,6 +62,7 @@ def read_groups(
     *,
     max_groups_per_split: int = 0,
     rankable_only: bool = False,
+    read_all_for_cap: bool = False,
 ) -> list[dict[str, Any]]:
     """Read group JSONL, with a bounded smoke-test path.
 
@@ -73,7 +74,7 @@ def read_groups(
     from tqdm import tqdm as progress_bar
 
     groups = []
-    per_split_limit = max_groups_per_split * 8 if max_groups_per_split else None
+    per_split_limit = None if read_all_for_cap or not max_groups_per_split else max_groups_per_split * 8
     per_split_seen: dict[str, int] = defaultdict(int)
     iterator = progress_bar(paths, desc="Read Qwen group files", unit="file")
     for path in iterator:
@@ -150,9 +151,13 @@ def rankable(group: dict[str, Any]) -> bool:
 def limit_group_candidates(group: dict[str, Any], maximum: int | None) -> dict[str, Any]:
     if maximum is None or len(group["candidates"]) <= maximum:
         return group
-    known = [candidate for candidate in group["candidates"] if candidate.get("label") in (0, 1, 2)]
+    positives = [candidate for candidate in group["candidates"] if candidate.get("label") == 0]
+    negatives = [candidate for candidate in group["candidates"] if candidate.get("label") in (1, 2)]
     unknown = [candidate for candidate in group["candidates"] if candidate.get("label") is None]
-    keep = known[:maximum]
+    # Preserve at least one positive and one known negative whenever the
+    # original group has both.  Taking the first candidates can silently drop
+    # the referred object and turn a rankable group into an unrankable one.
+    keep = (positives + negatives)[:maximum]
     if len(keep) < maximum:
         keep.extend(unknown[: maximum - len(keep)])
     value = dict(group)
@@ -388,6 +393,11 @@ def main() -> int:
     parser.add_argument("--monitor", choices=("local", "wandb", "offline"), default="local")
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--prompt-manifest", type=Path)
+    parser.add_argument(
+        "--read-all-for-cap",
+        action="store_true",
+        help="Read all groups before applying --max-groups, preserving log-balanced selection.",
+    )
     args = parser.parse_args()
     seed_everything(args.seed)
     device = torch.device(args.device)
@@ -401,6 +411,7 @@ def main() -> int:
         args.groups,
         max_groups_per_split=args.max_groups,
         rankable_only=args.rankable_only,
+        read_all_for_cap=args.read_all_for_cap,
     )
     rows = {}
     for split in ("train", "validation", "test"):
