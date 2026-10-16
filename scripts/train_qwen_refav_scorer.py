@@ -56,11 +56,35 @@ def seed_everything(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
-def read_groups(paths: list[Path]) -> list[dict[str, Any]]:
+def read_groups(paths: list[Path], *, max_groups_per_split: int = 0) -> list[dict[str, Any]]:
+    """Read group JSONL, with a bounded smoke-test path.
+
+    A capped smoke test should not parse the entire multi-gigabyte dataset just
+    to use a handful of groups.  We keep a small multiple of the requested cap
+    so ``select_groups`` can still round-robin across logs.  Full runs retain
+    the original behavior when the cap is zero.
+    """
+    from tqdm import tqdm as progress_bar
+
     groups = []
-    for path in paths:
+    per_split_limit = max_groups_per_split * 8 if max_groups_per_split else None
+    per_split_seen: dict[str, int] = defaultdict(int)
+    iterator = progress_bar(paths, desc="Read Qwen group files", unit="file")
+    for path in iterator:
+        split_hint = str(path.stem).rsplit("_", 1)[-1]
         with path.open(encoding="utf-8") as handle:
-            groups.extend(json.loads(line) for line in handle if line.strip())
+            for line in handle:
+                if not line.strip():
+                    continue
+                if per_split_limit is not None and per_split_seen[split_hint] >= per_split_limit:
+                    break
+                group = json.loads(line)
+                split = str(group.get("standard_split", split_hint))
+                if per_split_limit is not None and per_split_seen[split] >= per_split_limit:
+                    continue
+                groups.append(group)
+                per_split_seen[split] += 1
+        iterator.set_postfix(groups=len(groups))
     return groups
 
 
@@ -351,7 +375,7 @@ def main() -> int:
     config = vars(args).copy()
     config.update({"git_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "python": platform.python_version(), "torch": torch.__version__, "timestamp": time.time()})
     (args.output / "config.json").write_text(json.dumps(config, indent=2, default=str) + "\n")
-    all_groups = read_groups(args.groups)
+    all_groups = read_groups(args.groups, max_groups_per_split=args.max_groups)
     rows = {}
     for split in ("train", "validation", "test"):
         selected = select_groups(all_groups, split, None)
