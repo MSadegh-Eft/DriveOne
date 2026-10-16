@@ -59,6 +59,11 @@ class QwenScorerTests(unittest.TestCase):
             self.assertIsNone(ImageChops.difference(before, after).getbbox())
             self.assertIsNotNone(ImageChops.difference(marked, before).getbbox())
 
+    def test_missing_camera_frame_uses_explicit_placeholder(self):
+        image = overlay_candidate(None, None)
+        self.assertEqual(image.size, (224, 168))
+        self.assertEqual(image.mode, "RGB")
+
     def test_verbalizer_requires_single_token_yes_and_no(self):
         verbalizer = build_verbalizer(FakeTokenizer())
         self.assertEqual(verbalizer.relevant_id, 10)

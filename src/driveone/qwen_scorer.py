@@ -24,8 +24,16 @@ class Verbalizer:
     tokenization: dict[str, list[int]]
 
 
-def overlay_candidate(path: str | Path, box: Sequence[float] | None, *, color=(0, 255, 0), width: int = 6) -> Image.Image:
+def overlay_candidate(path: str | Path | None, box: Sequence[float] | None, *, color=(0, 255, 0), width: int = 6) -> Image.Image:
     """Load one camera frame and draw a fixed candidate box without labels."""
+    if path is None:
+        # Keep candidates with no camera frame in the model input.  The
+        # placeholder is explicit and has the same role as an out-of-view
+        # mask; it is never treated as a real image.
+        image = Image.new("RGB", (224, 168), (32, 32, 32))
+        draw = ImageDraw.Draw(image)
+        draw.text((12, 72), "NO CAMERA", fill=(255, 255, 255))
+        return image
     image = Image.open(path).convert("RGB")
     if box is not None:
         x1, y1, x2, y2 = [int(round(float(value))) for value in box]

@@ -40,6 +40,10 @@ def json_value(value: Any) -> Any:
 def parse_projections(value: Any) -> dict[str, dict[str, Any]]:
     if isinstance(value, str):
         value = json.loads(value)
+    # pandas/pyarrow may materialize a nested Feather list as a NumPy array.
+    # Normalize it before validating the camera records.
+    if hasattr(value, "tolist"):
+        value = value.tolist()
     if not isinstance(value, (list, tuple)):
         raise ValueError("camera_projections is not a list")
     result = {str(item["camera_name"]): json_value(item) for item in value}
@@ -47,6 +51,18 @@ def parse_projections(value: Any) -> dict[str, dict[str, Any]]:
     if missing:
         raise ValueError(f"camera_projections misses {missing}")
     return result
+
+
+def frame_timestamp_ns(frame: dict[str, Any]) -> int | None:
+    """Return the exact frame timestamp, avoiding float precision loss."""
+    path = frame.get("image_path")
+    if path:
+        try:
+            return int(Path(str(path)).stem)
+        except ValueError:
+            pass
+    value = frame.get("image_timestamp_ns")
+    return None if value is None else int(value)
 
 
 def canonical_pool_hash(rows: list[dict[str, Any]]) -> str:
@@ -77,15 +93,19 @@ def build_group(key: tuple[str, str, int], frame) -> dict[str, Any]:
         first = projections[camera]
         for row in rows[1:]:
             other = parse_projections(row["camera_projections"])[camera]
-            if (other.get("image_path"), other.get("image_timestamp_ns")) != (
-                first.get("image_path"), first.get("image_timestamp_ns")
-            ):
+            if str(other.get("image_path")) != str(first.get("image_path")):
                 raise ValueError(f"Camera frame differs within group {key}: {camera}")
         camera_frames.append({
             "camera_name": camera,
-            "image_path": str(first.get("image_path")),
-            "image_timestamp_ns": int(first.get("image_timestamp_ns")),
-            "timestamp_delta_ns": int(first.get("timestamp_delta_ns", 0)),
+            "image_path": (
+                None if first.get("image_path") is None else str(first.get("image_path"))
+            ),
+            "image_timestamp_ns": frame_timestamp_ns(first),
+            "timestamp_delta_ns": (
+                None
+                if first.get("timestamp_delta_ns") is None
+                else int(first.get("timestamp_delta_ns"))
+            ),
         })
 
     candidates = []
