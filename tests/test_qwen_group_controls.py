@@ -36,6 +36,22 @@ class QwenGroupControlsTests(unittest.TestCase):
         self.assertEqual(rows[0]["log_id"], "log-a")
         self.assertEqual(rows[0]["timestamp_ns"], 123)
 
+    def test_per_group_metrics_exposes_paired_values(self):
+        from scripts.train_qwen_refav_scorer import per_group_metrics
+
+        group = {
+            "log_id": "log-a",
+            "prompt": "find the target",
+            "timestamp_ns": 123,
+            "standard_split": "test",
+            "candidates": [{"label": 0}, {"label": 1}, {"label": None}],
+        }
+        records = per_group_metrics({("log-a", "find the target", 123): [2.0, 0.0, 4.0]}, [group])
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["unknown_count"], 1)
+        self.assertEqual(records[0]["Recall@1"], 0.0)
+        self.assertIsNotNone(records[0]["mAP"])
+
 
 if __name__ == "__main__":
     unittest.main()

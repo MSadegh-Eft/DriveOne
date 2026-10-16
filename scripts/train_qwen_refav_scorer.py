@@ -255,6 +255,38 @@ def metric_summary(group_scores: dict[tuple[str, str, int], list[float]], groups
     return summary
 
 
+def per_group_metrics(group_scores: dict[tuple[str, str, int], list[float]], groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return paired ranking values for confidence intervals and audits."""
+    records = []
+    for group in groups:
+        labels = [candidate.get("label") for candidate in group["candidates"]]
+        scores = group_scores[group_key(group)]
+        order = sorted(range(len(scores)), key=lambda index: (-scores[index], index))
+        ap = average_precision(labels, scores)
+        known_indices = [index for index, label in enumerate(labels) if label in (0, 1, 2)]
+        known_labels = [labels[index] for index in known_indices]
+        known_scores = [scores[index] for index in known_indices]
+        known_order = sorted(range(len(known_scores)), key=lambda index: (-known_scores[index], index))
+        known_ap = average_precision(known_labels, known_scores) if known_scores else None
+        records.append(
+            {
+                "group_id": list(group_key(group)),
+                "log_id": str(group["log_id"]),
+                "standard_split": group.get("standard_split"),
+                "prompt_split": group.get("prompt_split"),
+                "candidate_count": len(labels),
+                "positive_count": sum(label == 0 for label in labels),
+                "negative_count": sum(label in (1, 2) for label in labels),
+                "unknown_count": sum(label is None for label in labels),
+                "mAP": ap,
+                "Recall@1": float(labels[order[0]] == 0) if ap is not None and order else None,
+                "known_only_mAP": known_ap,
+                "known_only_Recall@1": float(known_labels[known_order[0]] == 0) if known_ap is not None and known_order else None,
+            }
+        )
+    return records
+
+
 def evaluate(model, processor, verbalizer, groups, device, max_pixels, progress_label: str):
     scores: dict[tuple[str, str, int], list[float]] = {}
     candidates_total = sum(len(group["candidates"]) for group in groups)
@@ -398,6 +430,7 @@ def main() -> int:
         action="store_true",
         help="Read all groups before applying --max-groups, preserving log-balanced selection.",
     )
+    parser.add_argument("--save-per-group", action="store_true", help="Save per-group metrics in summary.json for paired audits.")
     args = parser.parse_args()
     seed_everything(args.seed)
     device = torch.device(args.device)
@@ -490,7 +523,9 @@ def main() -> int:
         monitor.message("Evaluation-only mode")
     summary = {"model": args.model, "mode": args.mode, "seed": args.seed, "verbalizer": verbalizer.__dict__, "splits": {}}
     for split, groups in rows.items():
-        metrics, _ = evaluate(model.eval(), processor, verbalizer, groups, device, args.max_pixels, f"{args.mode} {split}")
+        metrics, scores = evaluate(model.eval(), processor, verbalizer, groups, device, args.max_pixels, f"{args.mode} {split}")
+        if args.save_per_group:
+            metrics["per_group"] = per_group_metrics(scores, groups)
         summary["splits"][split] = metrics
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
     monitor.comparison(summary)
