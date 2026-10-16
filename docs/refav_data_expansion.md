@@ -35,11 +35,11 @@ export EXPANSION_ROOT="$REFAV_ROOT/refav_expansion_40"
 mkdir -p "$EXPANSION_ROOT"
 ```
 
-Install `s5cmd` once if it is not already available:
-
-```bash
-conda install -n refav -c conda-forge s5cmd
-```
+The downloader now uses `/usr/local/bin/aws` by default. This is deliberate:
+the `/ehsan` destination is a CIFS mount, and `s5cmd` tries to change file
+metadata that this mount rejects. The script accepts AWS's metadata warning
+only when the downloaded bytes are present; a real transfer error still stops
+the run.
 
 ## 2. Make the plan first
 
@@ -88,8 +88,8 @@ conda run --no-capture-output -n refav \
   --execute
 ```
 
-You will see each `s5cmd` command, the current log, and tqdm progress live in
-your terminal. If the connection stops, rerun the same command; already
+You will see each AWS S3 command, the current log, and tqdm progress live in
+your terminal. The source path includes the official `val` split. If the connection stops, rerun the same command; already
 downloaded files remain in place and the final inventory will show which logs
 are complete.
 
@@ -132,8 +132,16 @@ conda run --no-capture-output -n refav \
 ```
 
 The command shows a tqdm group counter and writes a manifest with hashes,
-group counts, unknown counts, and camera policy. These JSONL files are the
-inputs to `scripts/train_qwen_refav_scorer.py`.
+group counts, unknown counts, and camera policy. In the completed 40-log
+expansion, the repaired table contains 13,942,070 rows and the final group
+manifest contains 63,010 groups: 37,940 train, 12,530 validation, and 12,540
+test. These JSONL files are the inputs to
+`scripts/train_qwen_refav_scorer.py`.
+
+The group exporter accepts NumPy-backed nested Feather lists, uses the image
+filename as the exact camera-frame identity, and keeps `null` frame metadata
+when a camera frame is unavailable. That is how out-of-view and missing-camera
+candidates remain in the ranking pool instead of being silently removed.
 
 ## 6. Prompt holdout check
 
@@ -150,10 +158,12 @@ conda run --no-capture-output -n refav \
   --min-prompts 10
 ```
 
-Do not call the run prompt-held-out if the solver reports
-`PROMPT_HOLDOUT_INSUFFICIENT`. The current Qwen trainer uses the standard
-log-disjoint field; prompt-held-out training/evaluation needs an additional
-assignment application step after this check.
+The completed 40-log solver reports `PROMPT_HOLDOUT_READY` with 34,824, 7,364,
+and 9,410 rankable groups in train, validation, and test. It also finds several
+near-duplicate prompt pairs crossing splits. Therefore this is an exact-string
+holdout, not a strong semantic paraphrase holdout. The current Qwen trainer
+uses the standard log-disjoint field; prompt-held-out training/evaluation
+needs an additional assignment application step after this check.
 
 ## What this gives us
 

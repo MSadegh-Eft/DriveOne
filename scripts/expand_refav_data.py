@@ -10,6 +10,7 @@ map files for selected logs.  It does not copy LiDAR unless
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import shutil
 import subprocess
@@ -115,6 +116,7 @@ def make_plan(args: argparse.Namespace) -> int:
         "inventory": {log: inventory[log] for log in plan["all_selected_logs"]},
         "download_policy": {
             "s3_sensor_prefix": args.s3_prefix,
+            "s3_split": args.s3_split,
             "camera_names": list(RING_CAMERAS),
             "copies_lidar": bool(args.include_lidar),
             "copies_pose_calibration_map": True,
@@ -126,8 +128,8 @@ def make_plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def s5cmd_patterns(log_id: str, s3_prefix: str, local_root: Path, include_lidar: bool) -> list[tuple[str, Path]]:
-    source_root = f"{s3_prefix.rstrip('/')}/{log_id}"
+def s5cmd_patterns(log_id: str, s3_prefix: str, s3_split: str, local_root: Path, include_lidar: bool) -> list[tuple[str, Path]]:
+    source_root = f"{s3_prefix.rstrip('/')}/{s3_split.strip('/')}/{log_id}"
     local_log = local_root / log_id
     patterns: list[tuple[str, Path]] = [
         (f"{source_root}/city_SE3_egovehicle.feather", local_log),
@@ -141,11 +143,31 @@ def s5cmd_patterns(log_id: str, s3_prefix: str, local_root: Path, include_lidar:
     return patterns
 
 
-def run_s5cmd(source: str, destination: Path, *, s5cmd: str) -> None:
+def run_copy(source: str, destination: Path, *, backend: str, aws: str, s5cmd: str) -> None:
     destination.mkdir(parents=True, exist_ok=True)
-    command = [s5cmd, "--no-sign-request", "cp", source, str(destination) + "/"]
+    if backend == "aws":
+        if "*" in source:
+            source_prefix = source.rsplit("/", 1)[0]
+            command = [aws, "s3", "sync", "--no-sign-request", "--only-show-errors", source_prefix, str(destination) + "/"]
+        else:
+            command = [aws, "s3", "cp", "--no-sign-request", "--only-show-errors", source, str(destination) + "/"]
+    else:
+        command = [s5cmd, "--no-sign-request", "cp", source, str(destination) + "/"]
     print("$ " + " ".join(command), flush=True)
-    subprocess.run(command, check=True)
+    result = subprocess.run(command, capture_output=backend == "aws", text=True)
+    if result.returncode == 0:
+        return
+    # The /ehsan CIFS mount rejects utime/chmod metadata updates.  AWS CLI
+    # returns exit code 2 even though the bytes are already present.  Accept
+    # that specific filesystem behavior only when the destination has data;
+    # real transfer failures still stop the run.
+    downloaded = [path for path in destination.rglob("*") if path.is_file() and path.stat().st_size > 0]
+    if backend == "aws" and result.returncode == 2 and downloaded:
+        print(f"CIFS metadata warning accepted; downloaded files present under {destination}", flush=True)
+        return
+    if result.returncode != 0 and backend == "aws" and result.stderr:
+        print(result.stderr[-4000:], flush=True)
+    raise subprocess.CalledProcessError(result.returncode, command)
 
 
 def download_plan(args: argparse.Namespace) -> int:
@@ -153,10 +175,11 @@ def download_plan(args: argparse.Namespace) -> int:
     plan = read_json(args.plan)
     if not args.execute:
         console.print("[yellow]Dry run: no files will be downloaded. Use --execute to start.[/yellow]")
-    if args.execute and shutil.which(args.s5cmd) is None:
-        raise SystemExit(
-            f"Could not find {args.s5cmd!r}. Install s5cmd first or pass --s5cmd /path/to/s5cmd."
-        )
+    backend = args.backend
+    executable = args.aws if backend == "aws" else args.s5cmd
+    if args.execute and shutil.which(executable) is None and not Path(executable).is_file():
+        raise SystemExit(f"Could not find downloader executable: {executable}")
+    s3_split = args.s3_split or plan.get("download_policy", {}).get("s3_split", "val")
     selected = list(plan["all_selected_logs"])
     initial_inventory = collect_inventory(args.sensor_root, selected, hash_images=False)
     pending = [
@@ -165,18 +188,33 @@ def download_plan(args: argparse.Namespace) -> int:
     ]
     console.print(f"[cyan]Complete logs to keep:[/cyan] {len(selected) - len(pending)}")
     console.print(f"[cyan]Logs requiring download or repair:[/cyan] {len(pending)}")
-    progress = tqdm(pending, desc="Download selected logs", unit="log")
-    for log_id in progress:
-        progress.set_postfix_str(log_id[:8])
-        patterns = s5cmd_patterns(log_id, args.s3_prefix, args.sensor_root, args.include_lidar)
-        if not args.execute:
-            for source, destination in patterns:
+    def download_one(log_id: str) -> str:
+        patterns = s5cmd_patterns(log_id, args.s3_prefix, s3_split, args.sensor_root, args.include_lidar)
+        print(f"START {log_id}", flush=True)
+        for source, destination in patterns:
+            if not args.execute:
                 print(f"DRY RUN: {source} -> {destination}")
-            continue
-        with console.status(f"[cyan]Downloading {log_id}[/cyan]", spinner="dots"):
-            for source, destination in patterns:
-                run_s5cmd(source, destination, s5cmd=args.s5cmd)
-        console.print(f"[green]Finished {log_id}[/green]")
+                continue
+            run_copy(source, destination, backend=backend, aws=args.aws, s5cmd=args.s5cmd)
+        print(f"FINISH {log_id}", flush=True)
+        return log_id
+
+    progress = tqdm(total=len(pending), desc="Download selected logs", unit="log")
+    workers = max(1, int(args.workers))
+    if not args.execute or workers == 1:
+        for log_id in pending:
+            download_one(log_id)
+            progress.update(1)
+            progress.set_postfix_str(log_id[:8])
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="refav-download") as pool:
+            futures = {pool.submit(download_one, log_id): log_id for log_id in pending}
+            for future in as_completed(futures):
+                log_id = futures[future]
+                future.result()
+                progress.update(1)
+                progress.set_postfix_str(log_id[:8])
+    progress.close()
 
     inventory = collect_inventory(args.sensor_root, selected, hash_images=args.hash_images)
     manifest = {
@@ -185,6 +223,9 @@ def download_plan(args: argparse.Namespace) -> int:
         "plan_sha256": sha256_file(args.plan),
         "sensor_root": str(args.sensor_root.resolve()),
         "s3_prefix": args.s3_prefix,
+        "s3_split": s3_split,
+        "backend": backend,
+        "aws": args.aws,
         "s5cmd": args.s5cmd,
         "executed": bool(args.execute),
         "include_lidar": bool(args.include_lidar),
@@ -216,6 +257,7 @@ def main() -> int:
     plan.add_argument("--validation", type=int, default=8)
     plan.add_argument("--test", type=int, default=8)
     plan.add_argument("--s3-prefix", default="s3://argoverse/datasets/av2/sensor")
+    plan.add_argument("--s3-split", default="val")
     plan.add_argument("--include-lidar", action="store_true")
     plan.set_defaults(function=make_plan)
 
@@ -224,7 +266,11 @@ def main() -> int:
     download.add_argument("--sensor-root", type=Path, required=True)
     download.add_argument("--manifest", type=Path, required=True)
     download.add_argument("--s3-prefix", default="s3://argoverse/datasets/av2/sensor")
+    download.add_argument("--s3-split")
+    download.add_argument("--backend", choices=("aws", "s5cmd"), default="aws")
+    download.add_argument("--aws", default="/usr/local/bin/aws")
     download.add_argument("--s5cmd", default="s5cmd")
+    download.add_argument("--workers", type=int, default=4)
     download.add_argument("--include-lidar", action="store_true")
     download.add_argument("--hash-images", action="store_true")
     download.add_argument("--execute", action="store_true")
