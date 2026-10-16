@@ -56,7 +56,12 @@ def seed_everything(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
-def read_groups(paths: list[Path], *, max_groups_per_split: int = 0) -> list[dict[str, Any]]:
+def read_groups(
+    paths: list[Path],
+    *,
+    max_groups_per_split: int = 0,
+    rankable_only: bool = False,
+) -> list[dict[str, Any]]:
     """Read group JSONL, with a bounded smoke-test path.
 
     A capped smoke test should not parse the entire multi-gigabyte dataset just
@@ -82,6 +87,10 @@ def read_groups(paths: list[Path], *, max_groups_per_split: int = 0) -> list[dic
                 split = str(group.get("standard_split", split_hint))
                 if per_split_limit is not None and per_split_seen[split] >= per_split_limit:
                     continue
+                if rankable_only:
+                    labels = [candidate.get("label") for candidate in group.get("candidates", [])]
+                    if 0 not in labels or not any(label in (1, 2) for label in labels):
+                        continue
                 groups.append(group)
                 per_split_seen[split] += 1
         iterator.set_postfix(groups=len(groups))
@@ -375,7 +384,11 @@ def main() -> int:
     config = vars(args).copy()
     config.update({"git_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "python": platform.python_version(), "torch": torch.__version__, "timestamp": time.time()})
     (args.output / "config.json").write_text(json.dumps(config, indent=2, default=str) + "\n")
-    all_groups = read_groups(args.groups, max_groups_per_split=args.max_groups)
+    all_groups = read_groups(
+        args.groups,
+        max_groups_per_split=args.max_groups,
+        rankable_only=args.rankable_only,
+    )
     rows = {}
     for split in ("train", "validation", "test"):
         selected = select_groups(all_groups, split, None)
