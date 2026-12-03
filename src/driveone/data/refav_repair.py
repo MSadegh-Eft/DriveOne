@@ -275,7 +275,7 @@ def match_candidates_compatible(
 ) -> dict[int, dict[str, Any]]:
     """One-to-one matching with the fixed compatibility taxonomy."""
     if linear_sum_assignment is None:
-        _, _, _, _, _, linear_sum_assignment = _require_runtime_dependencies()
+        from scipy.optimize import linear_sum_assignment
     positions = np.asarray(candidate_positions_xy, dtype=float)
     matches: dict[int, dict[str, Any]] = {}
     groups = sorted({taxonomy_group(name) for name in candidate_names})

@@ -144,7 +144,7 @@ def match_candidates(
 ) -> dict[int, Match]:
     """Match candidates to same-class annotation cuboids one-to-one."""
     if linear_sum_assignment is None:
-        _, _, _, _, _, linear_sum_assignment = _require_runtime_dependencies()
+        from scipy.optimize import linear_sum_assignment
     matches: dict[int, Match] = {}
     for category in np.unique(candidate_names):
         candidate_indices = np.flatnonzero(candidate_names == category)
