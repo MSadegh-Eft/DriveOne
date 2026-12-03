@@ -1,0 +1,8 @@
+[
+  {"log_id":"synthetic-a","prompt":"pedestrian near the crossing","timestamp_ns":100,"track_id":"a","label":0,"score":0.8,"distance_m":8,"name":"PEDESTRIAN","projected_box":[0,0,20,20]},
+  {"log_id":"synthetic-a","prompt":"pedestrian near the crossing","timestamp_ns":100,"track_id":"b","label":2,"score":0.6,"distance_m":12,"name":"CAR","projected_box":[0,0,40,40]},
+  {"log_id":"synthetic-a","prompt":"pedestrian near the crossing","timestamp_ns":100,"track_id":"c","label":null,"score":0.95,"distance_m":4,"name":"CAR","projected_box":[0,0,10,10]},
+  {"log_id":"synthetic-b","prompt":"vehicle turning left","timestamp_ns":200,"track_id":"d","label":0,"score":0.9,"distance_m":10,"name":"CAR","projected_box":[0,0,30,30]},
+  {"log_id":"synthetic-b","prompt":"vehicle turning left","timestamp_ns":200,"track_id":"e","label":1,"score":0.7,"distance_m":5,"name":"CAR","projected_box":[0,0,20,20]},
+  {"log_id":"synthetic-b","prompt":"vehicle turning left","timestamp_ns":200,"track_id":"f","label":2,"score":0.5,"distance_m":15,"name":"PEDESTRIAN","projected_box":[0,0,10,10]}
+]

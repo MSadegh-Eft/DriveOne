@@ -10,6 +10,8 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
+demo = ["numpy"]
+test = ["numpy", "pandas", "pyarrow", "scipy>=1.9", "torch>=2.6", "pillow", "tqdm", "rich>=13"]
 dev = ["pytest>=8"]
 pe = ["torch", "pillow"]
 refav = ["numpy", "pandas", "pyarrow", "scipy", "av2==0.3.6"]

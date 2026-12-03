@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from driveone.data import refav_baseline_export as export
 from driveone.data.refav_candidate_sources import pool_hash
 
 
-def source_row(track_id="1", timestamp=10, image_path="/data/sadegh/tmp/driveone_test_front.jpg"):
+def source_row(track_id="1", timestamp=10, image_path="front.jpg"):
     return {
         "log_id": "log",
         "timestamp_ns": timestamp,
@@ -63,14 +64,16 @@ class RefAVBaselineExportTests(unittest.TestCase):
             export._validate_source_group([row], group)
 
     def test_build_rows_keeps_unknown_and_uses_ego_geometry_field(self):
-        image = Path("/data/sadegh/tmp/driveone_test_front.jpg")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        image = Path(directory.name) / "front.jpg"
         image.write_bytes(b"placeholder")
         original_pose = export._pose_table
         original_transform = export._ego_translation
         try:
             export._pose_table = lambda _: type("PoseTable", (), {"index": [10], "loc": {10: {}}})()
             export._ego_translation = lambda city, pose: [9.0, 8.0, 7.0]
-            row = source_row()
+            row = source_row(image_path=str(image))
             group = {
                 "source": "le3de2e_causal", "log_id": "log", "timestamp_ns": 10,
                 "prompt": "a vehicle", "split": "train", "prompt_split": "train",
