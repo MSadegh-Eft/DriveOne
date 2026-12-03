@@ -1,5 +1,8 @@
 # RefAV data contract
 
+> Historical experiment record. For current results and portable setup, see the
+> [documentation index](README.md). External server paths below are provenance references.
+
 ## Scope
 
 This repository initially evaluates a **custom RefAV referred-track ranking diagnostic**. It is not a yielding-action task, a policy, a planner, or a safety benchmark.

@@ -1,133 +1,107 @@
 # DriveOne
 
-A standalone research repository for the DriveOne bounded-candidate autonomous-driving scorer.
+**Language-conditioned object ranking in driving scenes, with data checks and controlled evaluation.**
 
-The first milestone is deliberately narrow: establish a reproducible, non-distilled RefAV referred-track ranking diagnostic with frozen PE-Core-L14-336 features. Distillation, PE-Spatial, temporal frames, trajectory ranking, and deployment optimization come later, only after the data contract, candidate leakage controls, and frozen-feature smoke tests pass.
+DriveOne asks a focused question: given a driving scene, a text description, and a fixed set of tracked objects, can a model rank the object the description refers to? The repository contains the data adapters, matching and projection checks, baseline scorers, Qwen3-VL LoRA training, and evaluation code used to investigate that question.
 
-For a complete explanation in simple English, start with the [DriveOne Project Guide](docs/DriveOne_Project_Guide.md). A locally generated PDF copy is available at `reports/DriveOne_Project_Guide.pdf`; the PDF is ignored by Git so it is not uploaded with the source repository.
+This is a research prototype. The completed Qwen experiment is a small pilot; it does not establish general driving-question answering or safe driving decisions.
 
-## Current next step
+## What the project demonstrates
 
-The evaluation-correctness gate passed on the nine-log candidate pool. It
-separates global assignment certainty from local nearby matches, preserves
-unknown labels, excludes synthetic ego rows from external controls, and keeps
-the learned-model gate separate. The corrected two-seed frozen pooled-PE gate
-has now run and returns `POOLED_BASELINE_GATE_FAILED`.
+- **Data engineering:** join tracker predictions, scene annotations, poses, camera frames, and calibration; check object associations and candidate-pool hashes.
+- **Evaluation design:** separate unknown labels from negatives, split by recording log, test metadata shortcuts, and distinguish object availability from model accuracy.
+- **Model development:** compare frozen Perception Encoder features with Qwen3-VL-8B-Instruct and LoRA adapters.
+- **Experiment discipline:** keep negative findings, use matched candidate rows for controls, report two seeds, and explain which comparisons remain incomplete.
 
-Pooled PE reached 0.0668/0.0569 test mAP for seeds 0/1. Task ID reached
-0.0787/0.0718, metadata-only reached 0.0830/0.0810, and fixed front-center
-projected area reached 0.1964. Pooled PE also had worse seed-0 calibration
-than task ID. Do not add patch tokens, Qwen, temporal frames, trajectories, or
-distillation yet.
+## How it works
 
-The full gate record is in
-[`docs/refav_pooled_baseline_gate.md`](docs/refav_pooled_baseline_gate.md).
-The detailed JSON report and large result files remain outside Git under
-`/ehsan/m.sadegh/driveone_assets/refav/refav_baseline_gate_v1/`.
-
-The repair entry point is:
-
-```bash
-conda run -n refav python scripts/repair_refav_protocol.py \
-  --tracker /ehsan/m.sadegh/driveone_assets/refav/official/Le3DE2E_tracking_predictions_val.pkl \
-  --annotations /ehsan/m.sadegh/driveone_assets/refav/official/scenario_mining_val_annotations.feather \
-  --sensor-root /ehsan/m.sadegh/driveone_assets/refav/av2_sensor_clean/val \
-  --logs <nine-log-ids> \
-  --output /ehsan/m.sadegh/driveone_assets/refav/official/refav_le3de2e_repaired.feather \
-  --summary /ehsan/m.sadegh/driveone_assets/refav/official/refav_le3de2e_repaired_summary.json \
-  --manifest /ehsan/m.sadegh/driveone_assets/refav/official/refav_le3de2e_repaired_manifest.json
+```mermaid
+flowchart LR
+    A[RefAV annotations + AV2 assets + tracker predictions] --> B[Candidate construction and association audit]
+    B --> C[Log-disjoint groups with explicit unknown labels]
+    C --> D[Deterministic and learned controls]
+    C --> E[Seven camera views with candidate box overlays]
+    E --> F[Qwen3-VL + optional LoRA]
+    F --> G[YES minus NO token logits]
+    G --> H[Rank candidates and evaluate]
+    D --> H
 ```
 
-The previous Valeo4Cast artifacts and controls remain available as historical
-diagnostics.  They are not the final source for the protocol gate.
+The Qwen path puts the seven camera views into one fixed contact sheet. For each candidate, its projected box is drawn in the relevant panels. The model receives that image and the question, then produces a relevance score from the next-token logits. Known labels supervise training; unknown labels remain explicit during evaluation. Projection into an image is not proof that an object is unoccluded.
 
-The exact reading and experiment order is in [`docs/obsidian/Development Roadmap.md`](docs/obsidian/Development%20Roadmap.md).
+## Results and their limits
 
-The corrected official Le3DE2E candidate-source audit reproduces the official
-conversion and uses all seven camera views at the native tracker timestamps.
-The causal pool provides 99.0% external referred-object availability at 2 m;
-the ground-truth oracle provides 100%. Tracker confidence remains a required
-control, but no external deterministic control is near-perfect after ego rows
-are excluded. See
-[`docs/refav_candidate_pool_decision.md`](docs/refav_candidate_pool_decision.md).
+The pilot selects **100 rankable groups per split** from **40 logs**, assigned 24/8/8 to train/validation/test. Each pilot group is capped at **four candidates using known labels**. This is a controlled diagnostic, not a full-pool benchmark: it preferentially retains positives and known negatives and removes most unknown candidates.
 
-The six-log deterministic control run is available outside Git:
+Test results on the same capped rows:
 
-```bash
-conda run -n refav python scripts/run_refav_controls.py \
-  --records /ehsan/m.sadegh/driveone_assets/refav/refav_tracker_sixlog_repaired.feather \
-  --output /ehsan/m.sadegh/driveone_assets/refav/refav_controls_sixlog_v3.json \
-  --seeds 0 1 \
-  --hard-negative-delta 0.05 \
-  --size-matched-log-area-delta 0.2
-```
+| Method | mAP ↑ | Recall@1 ↑ |
+|---|---:|---:|
+| Random ranking | 0.5483 | 0.29 |
+| Distance control | 0.6008 | 0.34 |
+| Maximum projected-area control | 0.6125 | 0.46 |
+| Qwen3-VL zero-shot | 0.7183 | 0.54 |
+| Qwen3-VL + LoRA, seed 0 | **0.8283** | 0.70 |
+| Qwen3-VL + LoRA, seed 1 | 0.8250 | **0.72** |
 
-It found strong tracker-confidence and projected-size shortcuts. The repeated-
-prompt nine-log split is now built and audited; shortcut strength varies by
-split, so results must remain stratified. A first frozen-PE pooled and task-ID
-smoke test is recorded in
-[`docs/refav_baseline_smoke.md`](docs/refav_baseline_smoke.md). Pooled PE does
-not yet beat the strongest deterministic controls, so patch-token modeling is
-paused while the baseline and shortcut protocol are replicated on a larger
-fixed subset.
+LoRA improves test mAP by about **0.109 on average** over zero-shot Qwen in this pilot. Prompts can repeat across the standard log-disjoint split, and nearby timestamps are correlated. These results do **not** demonstrate unseen-language generalization. The previous PE scorer used a different, much larger candidate pool, so its scores are not a matched comparison with this table.
 
-The corrected 500-group-per-split replication is retained as historical
-evidence: pooled PE
-reaches 0.0476 test mAP and task ID with the same pooled image reaches 0.0576,
-while tracker-score and projected-box-area controls reach 0.1813 and 0.1729 on
-the same candidates. The CPU-only protocol diagnosis is now complete and is
-recorded in [`docs/refav_protocol_diagnosis.md`](docs/refav_protocol_diagnosis.md).
-The new evaluator-correctness report supersedes that data stop; the next work is
-the corrected pooled baseline, not a larger model.
+See the [experiment report](docs/qwen_pilot_results.md) for calibration, controls, bootstrap limitations, and unfinished checks. These are historical recorded results; raw lab run artifacts and checkpoints are not distributed with this repository.
 
-Prepare the pinned public Valeo4Cast validation tracks into the derived pilot
-manifest, then run the dependency-light RefAV feasibility verifier:
+## Try the evaluation on CPU
+
+No dataset, model weights, GPU, or lab access is required for this example:
 
 ```bash
-conda run -n refav python scripts/prepare_refav_tracker.py \
-  --tracker /ehsan/m.sadegh/driveone_assets/refav/extracted/data/track/for_val_and_test/val_tracking.pkl \
-  --annotations /data/sadegh/driveone/data/refav/pilot/refav_val_two_logs.feather \
-  --sensor-root /ehsan/m.sadegh/driveone_assets/refav/av2_sensor_clean/val \
-  --logs 20dd185d-b4eb-3024-a17a-b4e5d8b15b65 02a00399-3857-444e-8db3-a8f58489c394 \
-  --output /ehsan/m.sadegh/driveone_assets/refav/refav_tracker_pilot_repaired.feather \
-  --summary /ehsan/m.sadegh/driveone_assets/refav/refav_tracker_pilot_repaired_summary.json
-
-conda run -n refav python scripts/verify_refav.py \
-  --records /ehsan/m.sadegh/driveone_assets/refav/refav_tracker_pilot_repaired.feather \
-  --output /ehsan/m.sadegh/driveone_assets/refav/refav_tracker_pilot_repaired_audit.json \
-  --strict
+git clone https://github.com/MSadegh-Eft/DriveOne.git
+cd DriveOne
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[demo]'
+python scripts/demo_refav_ranking.py
 ```
 
-The verifier does not download the full Argoverse 2 sensor dataset. The
-manifest is a custom referred-track ranking diagnostic, not an official RefAV
-leaderboard submission.
+The demo uses a small **synthetic fixture**, runs the repository's deterministic ranking controls, and shows why an unknown object ranked above a referred object changes operational metrics. Its numbers are illustrative, not research results.
 
-## Initial milestone
+## Run tests
 
-- Pin the RefAV artifact, repository commit, AV2 split manifest, and file hashes.
-- Verify the official multi-object, multi-timestamp schema.
-- Freeze one tracker candidate artifact and construct identical candidate pools.
-- Use log-disjoint splits and held-out query templates.
-- Compare data-only controls before implementing the patch-token scorer.
-- Report candidate oracle coverage, ranking quality, calibration, leakage controls, and end-to-end timing.
-
-## Repository layout
-
-- `src/driveone/` — model and data code
-- `configs/` — versioned experiment configurations
-- `scripts/` — reproducible entry points
-- `tests/` — unit and data-contract tests
-- `docs/` — experiment notes and protocol decisions
-- `experiments/` — run metadata and results (large artifacts stay outside Git)
-
-Dataset files, model weights, caches, and generated artifacts are intentionally excluded from this repository.
-
-## PE smoke test
-
-After installing the official `perception_models` environment, run the interface check with an actual image:
+With Python 3.11:
 
 ```bash
-python scripts/smoke_test_pe.py --image /path/to/frame.jpg --pretrained --output runs/pe_smoke.json --strict
+python -m pip install -e '.[test]'
+python -m unittest discover -s tests -q
 ```
 
-The output records the pre-pooling sequence shape, the sequence with the class token removed, the pooled output shape, dtype, device, and measured forward times. Do not treat a run without `--pretrained` as evidence about the released checkpoint.
+Tests use temporary files and synthetic inputs. They cover matching, coordinate conversion, camera selection, split overlap, candidate hashes, unknown-label handling, and scoring utilities. They do not download checkpoints or run model training. [GitHub Actions](.github/workflows/tests.yml) runs the same suite on CPU.
+
+## Reproduce a model experiment
+
+Start with the [reproduction guide](docs/reproducing.md). It explains the required public sources, local directory setup, export schema, training and evaluation commands, hardware requirements, and the limits of reproducing the historical pilot. There is no requirement to use the original lab server or Conda environment names.
+
+The datasets and pretrained weights have their own access and license terms:
+[RefAV](https://github.com/cainand/refav),
+[Argoverse 2](https://github.com/argoverse/av2-api),
+[Le3DE2E tracker predictions](https://huggingface.co/datasets/CainanD/AV2_Tracker_Predictions),
+[Perception Encoder](https://github.com/facebookresearch/perception_models), and
+[Qwen3-VL-8B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct).
+
+## Code map
+
+| Location | Purpose |
+|---|---|
+| [`src/driveone/data/`](src/driveone/data/) | Data contracts, candidate matching, coordinate conversion, projection, and export |
+| [`src/driveone/eval/refav_metrics.py`](src/driveone/eval/refav_metrics.py) | Deterministic controls and unknown-aware ranking metrics |
+| [`src/driveone/qwen_scorer.py`](src/driveone/qwen_scorer.py) | Candidate overlays, contact sheets, token scoring, and LoRA setup |
+| [`scripts/train_qwen_refav_scorer.py`](scripts/train_qwen_refav_scorer.py) | Zero-shot scoring, LoRA training, Rich/tqdm progress, and local metrics |
+| [`scripts/run_qwen_group_controls.py`](scripts/run_qwen_group_controls.py) | Controls on the same selected rows as the Qwen pilot |
+| [`tests/`](tests/) | Unit tests and regression checks |
+| [`configs/`](configs/) | Experiment specifications; scripts use explicit CLI arguments |
+| [`docs/`](docs/) | Results, reproduction instructions, and historical decisions |
+
+## What went wrong—and what comes next
+
+Earlier experiments exposed three problems: ambiguous tracker-to-label matching, treating unknown candidates incorrectly, and giving a front-camera model labels for objects outside that camera. The pipeline was corrected, and seven-camera PE input helped, but the learned PE scorer still failed to beat strong tracker/geometry controls. Those negative findings are retained in the [multiview report](docs/refav_multiview_baseline.md).
+
+Qwen LoRA subsequently learned a relevance signal in the reduced pilot. The next research checks are a matched PE comparison, semantic prompt-family holdout, question/box ablations, and evaluation with the full candidate pool. Expansion is conditional on those checks—not on the size of the model.
+
+For earlier design decisions, use the [documentation index](docs/README.md). Historical notes preserve the experiment sequence; old server paths in those notes are provenance references, not setup requirements.

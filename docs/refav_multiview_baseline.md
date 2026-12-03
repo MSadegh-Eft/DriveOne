@@ -1,5 +1,8 @@
 # RefAV all-camera baseline gate
 
+> Historical experiment record. For current results and portable setup, see the
+> [documentation index](README.md). External server paths below are provenance references.
+
 This experiment tests one narrow question:
 
 > Did the earlier frozen pooled scorer fail mainly because it received only the front-center image while labels came from the full candidate pool?

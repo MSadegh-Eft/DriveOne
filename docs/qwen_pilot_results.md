@@ -9,10 +9,12 @@ smoke experiment, not the final 40-log result.
 - Selection: 100 rankable groups per split.
 - Candidate cap: four candidates per group.
 - The cap keeps known positives and known negatives before unknown candidates.
-- Unknown candidates stay in the ranking pool and are not converted to
-  negatives.
-- Images: seven ring cameras in fixed order, with the candidate box drawn when
-  the candidate projects into a camera.
+- Unknown candidates that survive the label-conditioned cap stay in the ranking
+  pool and are not converted to negatives. Most unknowns are removed by the cap;
+  this is not a full-pool operational benchmark.
+- Images: seven ring cameras in fixed order, arranged into one 896×336
+  contact sheet before processor resizing, with candidate box overlays. The
+  capped pilot used a processor maximum of 12,544 pixels for that sheet.
 - Model: Qwen3-VL-8B-Instruct.
 - LoRA: rank 16, alpha 32, dropout 0.05, target projections
   `q_proj,k_proj,v_proj,o_proj`, two epochs, learning rate 1e-5,
@@ -66,8 +68,8 @@ four-candidate cap.
 | oracle | 1.0000 | 1.00 |
 
 Qwen LoRA is above these controls on this pilot. The comparison is still
-limited because it uses only 100 groups, and it has not yet been repeated with
-a second seed.
+limited because it uses only 100 groups, a label-conditioned cap, and
+repeated prompt strings across splits. Both LoRA seeds are reported above.
 
 ## What remains pending
 
@@ -80,16 +82,10 @@ The earlier all-camera PE result is not a direct numerical baseline for this
 table: it used a different nine-log evaluation artifact and a much larger,
 uncapped candidate pool. Its test mAP was 0.1238/0.1353 for seeds 0/1.
 
-## Run artifacts
+## Reproduction status
 
-All model and result files are outside Git:
-
-- Qwen zero-shot:
-  `/ehsan/m.sadegh/driveone_assets/refav/qwen_scorer_runs/zero_shot_40log_100_balanced_v2/`
-- Qwen LoRA seed 0:
-  `/ehsan/m.sadegh/driveone_assets/refav/qwen_scorer_runs/lora_40log_100_balanced_seed0_v1/`
-- Qwen LoRA seed 1 (current run):
-  `/ehsan/m.sadegh/driveone_assets/refav/qwen_scorer_runs/lora_40log_100_balanced_seed1_v2/`
-- Same-row controls:
-  `/ehsan/m.sadegh/driveone_assets/refav/qwen_scorer_runs/controls_40log_100_balanced_v1.json`
-
+These are historical recorded results. Raw run directories, model adapters, and
+exact pilot membership manifests are not distributed with this repository.
+See the [reproduction guide](reproducing.md) for independent runs using your own
+storage. The reported bootstrap interval is preliminary; missing per-group
+arrays prevent retroactive paired analysis of these runs.

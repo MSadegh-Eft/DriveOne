@@ -1,9 +1,11 @@
+# Reference specification; scripts take explicit CLI arguments.
+# Paths below are examples relative to your checkout.
 # Selected-log data expansion.  Paths point outside Git.
 
 source:
-  annotations: /ehsan/m.sadegh/driveone_assets/refav/official/scenario_mining_val_annotations.feather
-  tracker: /ehsan/m.sadegh/driveone_assets/refav/official/Le3DE2E_tracking_predictions_val.pkl
-  sensor_root: /ehsan/m.sadegh/driveone_assets/refav/av2_sensor_clean/val
+  annotations: data/refav/official/scenario_mining_val_annotations.feather
+  tracker: data/refav/official/Le3DE2E_tracking_predictions_val.pkl
+  sensor_root: data/refav/av2_sensor_clean/val
   s3_prefix: s3://argoverse/datasets/av2/sensor
 
 selection:
@@ -24,8 +26,8 @@ download:
   source_license: Argoverse 2 terms apply; see official user guide
 
 outputs:
-  root: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40
-  plan: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/log_plan.json
-  download_manifest: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/download_manifest.json
-  repaired_feather: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/refav_le3de2e_repaired.feather
-  qwen_group_dir: /ehsan/m.sadegh/driveone_assets/refav/refav_expansion_40/qwen_groups
+  root: data/refav/refav_expansion_40
+  plan: data/refav/refav_expansion_40/log_plan.json
+  download_manifest: data/refav/refav_expansion_40/download_manifest.json
+  repaired_feather: data/refav/refav_expansion_40/refav_le3de2e_repaired.feather
+  qwen_group_dir: data/refav/refav_expansion_40/qwen_groups

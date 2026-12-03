@@ -1,5 +1,8 @@
 # 40-log Qwen data checkpoint
 
+> Historical experiment record. For current results and portable setup, see the
+> [documentation index](README.md). External server paths below are provenance references.
+
 This document records the data state before the Qwen zero-shot and LoRA runs.
 It is a data checkpoint, not a model result.
 

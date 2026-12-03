@@ -1,5 +1,8 @@
 # Qwen3-VL scorer: what this experiment does
 
+> Historical experiment record. For current results and portable setup, see the
+> [documentation index](README.md). External server paths below are provenance references.
+
 ## Purpose
 
 This experiment tests one narrow question:

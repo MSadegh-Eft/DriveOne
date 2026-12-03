@@ -1,5 +1,8 @@
 # DriveOne Project Guide
 
+> Historical experiment record. For current results and portable setup, see the
+> [documentation index](README.md). External server paths below are provenance references.
+
 > **Last updated:** 8 October 2026. The current RefAV candidate-source audit is complete. The project is paused at a data-validity gate; no new model architecture is being trained.
 
 ## How to use this guide
